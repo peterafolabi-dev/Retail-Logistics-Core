@@ -1063,14 +1063,34 @@ class PaystackVerifyTests(TestCase):
 
 
 class LastUsedLoginBadgeTests(TestCase):
-    def test_login_page_marks_sign_in_methods(self):
+    def test_login_page_marks_sign_in_methods_and_reads_server_cookie(self):
         r = self.client.get(reverse('products:login'))
         self.assertContains(r, 'data-login-method="google"')
         self.assertContains(r, 'data-login-method="password"')
         self.assertContains(r, 'redcart_last_login')
+        self.assertNotContains(r, 'data-login-record')
 
-    def test_register_page_records_but_only_badges_google(self):
+    def test_register_page_has_no_record_hook_and_only_badges_google(self):
         r = self.client.get(reverse('products:register'))
         self.assertContains(r, 'data-login-method="google"')
-        self.assertContains(r, 'data-login-record="password"')
+        self.assertNotContains(r, 'data-login-record')
         self.assertNotContains(r, 'data-login-method="password"')
+
+    def test_password_login_sets_cookie_only_on_success(self):
+        from django.contrib.auth import get_user_model
+        get_user_model().objects.create_user('lu', 'lu@example.com', 'pw-12345-xyz')
+        bad = self.client.post(reverse('products:login'), {'username_or_email': 'lu', 'password': 'wrong'})
+        self.assertNotIn('redcart_last_login', bad.cookies)
+        self.client.post(reverse('products:login'), {'username_or_email': 'lu', 'password': 'pw-12345-xyz'})
+        self.assertEqual(self.client.cookies['redcart_last_login'].value, 'password')
+
+    def test_method_for_google_paths(self):
+        from types import SimpleNamespace
+        from products.last_login import method_for
+        self.assertEqual(method_for(SimpleNamespace(path='/accounts/google/login/callback/')), 'google')
+        self.assertEqual(method_for(SimpleNamespace(path='/auth/google/callback/')), 'google')
+        self.assertEqual(method_for(SimpleNamespace(path='/login/')), 'password')
+
+    def test_registration_does_not_set_cookie(self):
+        r = self.client.get(reverse('products:register'))
+        self.assertNotIn('redcart_last_login', r.cookies)

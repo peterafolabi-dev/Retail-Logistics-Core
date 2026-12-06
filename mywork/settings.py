@@ -85,6 +85,7 @@ MIDDLEWARE = [
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     'allauth.account.middleware.AccountMiddleware',
+    'products.last_login.LastLoginCookieMiddleware',
 ]
 
 ROOT_URLCONF = 'mywork.urls'

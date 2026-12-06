@@ -1654,30 +1654,15 @@
         letter-spacing: 0.06em; text-transform: uppercase; background: rgba(255, 93, 103, 0.18); color: #ff8a8f; border: 1px solid rgba(255, 93, 103, 0.55); pointer-events: none; }
     </style>
     <script>
-      // "Last used" sign-in badge: a click/submit on a sign-in method is kept as pending, and becomes the last used
-      // method once the person is really signed in. Stored only in this browser.
+      // "Last used" sign-in badge: the server sets the redcart_last_login cookie only when a sign-in really succeeds.
       (function () {
-        var LAST = 'redcart_last_login', PEND = 'redcart_pending_login';
-        function get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
-        function set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
-        {% if user.is_authenticated %}
-        var pending = get(PEND);
-        if (pending) { set(LAST, pending); try { localStorage.removeItem(PEND); } catch (e) {} }
-        {% else %}
-        var last = get(LAST);
+        var m = document.cookie.match(/(?:^|; )redcart_last_login=([^;]*)/);
+        var last = m ? decodeURIComponent(m[1]) : null;
+        if (!last) return;
         document.querySelectorAll('[data-login-method]').forEach(function (el) {
-          if (el.getAttribute('data-login-method') !== last) return;
+          if (el.getAttribute('data-login-method') !== last || el.querySelector('.last-used-badge')) return;
           var b = document.createElement('span'); b.className = 'last-used-badge'; b.textContent = 'Last used'; el.appendChild(b);
         });
-        document.addEventListener('click', function (e) {
-          var el = e.target.closest && e.target.closest('[data-login-method]');
-          if (el) set(PEND, el.getAttribute('data-login-method'));
-        });
-        document.addEventListener('submit', function (e) {
-          var el = e.target.closest && e.target.closest('[data-login-record]');
-          if (el) set(PEND, el.getAttribute('data-login-record'));
-        });
-        {% endif %}
       })();
     </script>
   </body>

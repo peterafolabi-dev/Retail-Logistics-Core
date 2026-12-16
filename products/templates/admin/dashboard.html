@@ -3,172 +3,246 @@
 {% block title %}Store analytics | RedCart{% endblock %}
 
 {% block content %}
-<div class="sf-container sf-page">
-  <div class="sf-toolbar">
+<div class="sf-container sf-page analytics-page">
+  <header class="sf-toolbar analytics-toolbar">
     <div>
+      <p class="analytics-eyebrow">Business overview</p>
       <h1>Store analytics</h1>
-      <p>Unique visitors, sign-ups and sales · updated live · {{ today|date:"l j F Y" }}</p>
+      <p>{{ period_label }} · {{ period_start|date:"j M Y" }} to {{ today|date:"j M Y" }} · {{ today|date:"l j F Y" }}</p>
     </div>
-    <div class="d-flex gap-2 flex-wrap">
-      <a href="{% url 'products:customers' %}" class="sf-btn sf-btn-primary sf-btn-sm"><i class="bi bi-people"></i> Customers</a>
-      <a href="{% url 'admin:index' %}" class="sf-btn sf-btn-outline sf-btn-sm"><i class="bi bi-gear"></i> Django admin</a>
+    <div class="analytics-actions">
+      <form method="get" class="analytics-period-form">
+        <label for="analytics-period">Date range</label>
+        <select id="analytics-period" name="period" onchange="this.form.submit()">
+          <option value="today"{% if period == 'today' %} selected{% endif %}>Today</option>
+          <option value="7"{% if period == '7' %} selected{% endif %}>Last 7 days</option>
+          <option value="30"{% if period == '30' %} selected{% endif %}>Last 30 days</option>
+          <option value="90"{% if period == '90' %} selected{% endif %}>Last 90 days</option>
+        </select>
+        <button type="submit" class="sf-btn sf-btn-outline sf-btn-sm">Apply</button>
+      </form>
+      <a href="{% url 'products:customers' %}" class="sf-btn sf-btn-primary sf-btn-sm"><i class="bi bi-people" aria-hidden="true"></i> Customers</a>
+      <a href="{% url 'admin:index' %}" class="sf-btn sf-btn-outline sf-btn-sm"><i class="bi bi-gear" aria-hidden="true"></i> Django admin</a>
     </div>
-  </div>
+  </header>
 
-  <section class="an-kpis" aria-label="Active users">
-    <div class="sf-panel an-kpi">
-      <span>Today</span>
-      <strong>{{ dau|intcomma }}</strong>
-      <small>{% include 'admin/_change.html' with change=dau_change %} vs yesterday ({{ dau_yesterday }})</small>
+  <p class="analytics-period-note" role="note">{{ comparison_note }} Financial comparisons use equal elapsed-time windows. Visitor counts are based on daily visitor records.</p>
+
+  <section aria-labelledby="financial-heading">
+    <div class="analytics-section-heading">
+      <div><p class="analytics-eyebrow">Financial performance</p><h2 id="financial-heading">Sales overview</h2></div>
+      <p>Paid merchandise sales · {{ period_label|lower }}</p>
     </div>
-    <div class="sf-panel an-kpi">
-      <span>Last 7 days</span>
-      <strong>{{ wau|intcomma }}</strong>
-      <small>{% include 'admin/_change.html' with change=wau_change %} vs previous 7 days</small>
+    <div class="an-kpis an-kpis-financial">
+      <article class="sf-panel an-kpi">
+        <span>Net sales</span>
+        <strong>₦{{ sales.net_sales|floatformat:0|intcomma }}</strong>
+        <small>{% include 'admin/_change.html' with change=revenue_change %} vs previous period</small>
+      </article>
+      <article class="sf-panel an-kpi">
+        <span>Gross sales</span>
+        <strong>₦{{ sales.gross_sales|floatformat:0|intcomma }}</strong>
+        <small>Merchandise subtotal before discounts</small>
+      </article>
+      <article class="sf-panel an-kpi">
+        <span>Discounts</span>
+        <strong>₦{{ sales.discounts|floatformat:0|intcomma }}</strong>
+        <small>Recorded discounts on paid orders</small>
+      </article>
+      <article class="sf-panel an-kpi an-kpi-main">
+        <span>Paid orders</span>
+        <strong>{{ sales.paid_orders|intcomma }}</strong>
+        <small>{% include 'admin/_change.html' with change=orders_change %} vs previous period</small>
+      </article>
+      <article class="sf-panel an-kpi">
+        <span>Average order value</span>
+        <strong>₦{{ sales.average_order_value|floatformat:0|intcomma }}</strong>
+        <small>Net sales ÷ paid orders</small>
+      </article>
     </div>
-    <div class="sf-panel an-kpi an-kpi-main">
-      <span>Last 30 days</span>
-      <strong>{{ mau|intcomma }}</strong>
-      <small>{% include 'admin/_change.html' with change=mau_change %} vs previous 30 days</small>
-    </div>
-    <div class="sf-panel an-kpi">
-      <span>All time</span>
-      <strong>{{ all_time_visitors|intcomma }}</strong>
-      <small>unique visitors since tracking began</small>
-    </div>
+    <p class="analytics-definition">Gross sales = recorded-paid order merchandise subtotal. Net sales = gross sales less recorded order discounts. Matching stored paid flags do not independently verify gateway transactions. Cancelled and fully refunded orders are excluded. Shipping, tax and insurance are excluded; partial refunds cannot be calculated from current records.</p>
   </section>
 
-  <section class="sf-panel an-chart-wrap">
+  <section class="sf-panel an-chart-wrap" aria-labelledby="trend-heading">
     <div class="an-chart-head">
-      <h2>Daily visitors — last 30 days</h2>
-      <span class="ptile-cat" style="text-transform:none;letter-spacing:0">Average {{ avg_daily }} a day</span>
+      <div><p class="analytics-eyebrow">Trend</p><h2 id="trend-heading">Net sales by day</h2></div>
+      <span class="analytics-chart-summary">{{ sales.paid_orders|intcomma }} paid orders · ₦{{ sales.net_sales|floatformat:0|intcomma }} net sales · peak day ₦{{ max_daily_net_sales|floatformat:0|intcomma }}</span>
     </div>
-    <div class="an-chart" role="img" aria-label="Bar chart of daily unique visitors for the last 30 days">
-      {% for day in chart %}
-        <div class="an-bar-col" title="{{ day.date|date:'D j M' }}: {{ day.visitors }} visitor{{ day.visitors|pluralize }}, {{ day.signups }} sign-up{{ day.signups|pluralize }}">
-          <span class="an-bar-val">{% if day.visitors %}{{ day.visitors }}{% endif %}</span>
-          <div class="an-bar{% if forloop.last %} is-today{% endif %}" style="height:{{ day.height }}%"></div>
-          {% if day.signups %}<i class="an-signup" aria-hidden="true"></i>{% endif %}
-          <span class="an-bar-label">{% if forloop.first or forloop.last or forloop.counter|divisibleby:7 %}{{ day.date|date:"j M" }}{% endif %}</span>
+    {% if sales.paid_orders %}
+      <div class="an-chart-scroll">
+        <div class="an-chart" style="--chart-days:{{ chart|length }}" role="img" aria-label="Daily net sales bar chart for {{ period_label|lower }}. The data table below gives the value for each date.">
+          {% for day in chart %}
+            <div class="an-bar-col" aria-hidden="true">
+              <div class="an-bar{% if day.date == today %} is-today{% endif %}" style="height:{% if day.net_sales > 0 %}{{ day.height|default:2 }}{% else %}1{% endif %}%"></div>
+              <span class="an-bar-label">{% if forloop.first or forloop.last or forloop.counter|divisibleby:7 %}{{ day.date|date:"j M" }}{% endif %}</span>
+            </div>
+          {% endfor %}
         </div>
-      {% endfor %}
-    </div>
-    <p class="an-legend"><span class="an-key"></span> Unique visitors &nbsp; <span class="an-key an-key-dot"></span> Day with new sign-ups · hover a bar for details</p>
+      </div>
+      <details class="analytics-data-details">
+        <summary>View daily sales data</summary>
+        <div class="analytics-table-wrap">
+          <table class="analytics-table">
+            <caption>Daily orders and sales for {{ period_label|lower }}</caption>
+            <thead><tr><th scope="col">Date</th><th scope="col">New accounts</th><th scope="col">Paid orders</th><th scope="col">Gross sales</th><th scope="col">Discounts</th><th scope="col">Net sales</th></tr></thead>
+            <tbody>{% for day in chart %}<tr><th scope="row">{{ day.date|date:"D j M Y" }}</th><td>{{ day.signups|intcomma }}</td><td>{{ day.orders|intcomma }}</td><td>₦{{ day.gross_sales|floatformat:0|intcomma }}</td><td>₦{{ day.discounts|floatformat:0|intcomma }}</td><td>₦{{ day.net_sales|floatformat:0|intcomma }}</td></tr>{% endfor %}</tbody>
+          </table>
+        </div>
+      </details>
+    {% else %}<p class="an-empty">No qualifying paid orders in this period.</p>{% endif %}
   </section>
 
   <div class="an-grid">
-    <section class="sf-panel an-box">
-      <h2>Who's visiting</h2>
+    <section class="sf-panel an-box" aria-labelledby="reconciliation-heading">
+      <p class="analytics-eyebrow">Payment data quality</p><h2 id="reconciliation-heading">Needs reconciliation</h2>
       <dl class="an-list">
-        <dt>Signed-in customers today</dt><dd>{{ signed_in_today }}</dd>
-        <dt>Guests today</dt><dd>{{ guests_today }}</dd>
-        <dt>Returning visitors (30 days)</dt><dd>{{ returning }} <small>({{ returning_pct }}%)</small></dd>
-        <dt>Average visitors per day</dt><dd>{{ avg_daily }}</dd>
+        <dt>Affected orders</dt><dd>{{ reconciliation.count|intcomma }}</dd>
+        <dt>Recorded order value</dt><dd>₦{{ reconciliation.recorded_order_value|floatformat:2|intcomma }}</dd>
       </dl>
+      <p class="an-note">Payment flags disagree. These orders are excluded from headline revenue and AOV until reconciled; this report does not verify that a transaction succeeded.</p>
     </section>
 
-    <section class="sf-panel an-box">
-      <h2>Accounts</h2>
+    <section class="sf-panel an-box" aria-labelledby="orders-heading">
+      <p class="analytics-eyebrow">Operations</p><h2 id="orders-heading">Order status</h2>
       <dl class="an-list">
-        <dt>Registered customers</dt><dd>{{ users_total|intcomma }}</dd>
-        <dt>New today</dt><dd>{{ signups_today }}</dd>
-        <dt>New in last 7 days</dt><dd>{{ signups_7d }}</dd>
-        <dt>New in last 30 days</dt><dd>{{ signups_30d }}</dd>
+        <dt>All orders created</dt><dd>{{ orders_total|intcomma }}</dd>
+        <dt>Pending</dt><dd>{{ orders.pending|intcomma }}</dd>
+        <dt>Confirmed</dt><dd>{{ orders.confirmed|intcomma }}</dd>
+        <dt>Processing</dt><dd>{{ orders.processing|intcomma }}</dd>
+        <dt>Shipped</dt><dd>{{ orders.shipped|intcomma }}</dd>
+        <dt>Delivered</dt><dd>{{ orders.delivered|intcomma }}</dd>
+        <dt>Cancelled</dt><dd>{{ orders.cancelled|intcomma }}</dd>
+        <dt>Refunded</dt><dd>{{ orders.refunded|intcomma }}</dd>
       </dl>
-      <a href="{% url 'products:customers' %}" class="sf-btn sf-btn-outline sf-btn-sm mt-3"><i class="bi bi-people"></i> See everyone who signed up</a>
+      <p class="an-note">Counts are grouped by current order status for orders created during this period. Paid-order totals are shown separately above.</p>
     </section>
 
-    <section class="sf-panel an-box">
-      <h2>Newest sign-ups</h2>
-      {% if newest_users %}
-        <ol class="an-rank">
-          {% for u in newest_users %}<li><span><strong>{{ u.get_full_name|default:u.username }}</strong><br><small><a href="mailto:{{ u.email }}">{{ u.email|default:"no email" }}</a></small></span><span title="{{ u.date_joined|date:'D j M Y, g:i A' }}">{{ u.date_joined|timesince }} ago</span></li>{% endfor %}
-        </ol>
-        <a href="{% url 'products:customers' %}" class="an-more">All customers</a>
-      {% else %}<p class="an-empty">No sign-ups yet.</p>{% endif %}
-    </section>
-
-    <section class="sf-panel an-box">
-      <h2>Sales</h2>
+    <section class="sf-panel an-box" aria-labelledby="payment-status-heading">
+      <p class="analytics-eyebrow">Payments</p><h2 id="payment-status-heading">Payment status</h2>
       <dl class="an-list">
-        <dt>Orders today</dt><dd>{{ orders_today }}</dd>
-        <dt>Paid orders (30 days)</dt><dd>{{ orders_30d }}</dd>
-        <dt>Revenue (30 days)</dt><dd>₦{{ revenue_30d|floatformat:0|intcomma }}</dd>
-        <dt>Visitors who bought (30 days)</dt><dd>{{ conversion_pct }}%</dd>
+        <dt>Payment status: Unpaid</dt><dd>{{ payments.unpaid|intcomma }}</dd>
+        <dt>Payment status: Paid</dt><dd>{{ payments.paid|intcomma }}</dd>
+        <dt>Payment status: Refunded</dt><dd>{{ payments.refunded|intcomma }}</dd>
       </dl>
+      <p class="an-note">Counts report the stored payment field separately from order status, including for reversed orders; they are not financial classifications. A refunded return request can reverse an order that still shows as delivered and paid.</p>
     </section>
 
-    <section class="sf-panel an-box">
-      <h2>Top entry pages (30 days)</h2>
-      {% if top_pages %}
-        <ol class="an-rank">
-          {% for page in top_pages %}<li><a href="{{ page.first_path }}">{{ page.first_path }}</a><span>{{ page.n }}</span></li>{% endfor %}
-        </ol>
-      {% else %}<p class="an-empty">No visits recorded yet.</p>{% endif %}
-    </section>
-
-    <section class="sf-panel an-box">
-      <h2>Most viewed products (30 days)</h2>
-      {% if trending_products %}
-        <ol class="an-rank">
-          {% for p in trending_products %}<li><a href="{% url 'products:product-detail' p.product_id %}">{{ p.product__name }}</a><span>{{ p.view_count }} views</span></li>{% endfor %}
-        </ol>
-      {% else %}<p class="an-empty">No product views recorded yet.</p>{% endif %}
-    </section>
-
-    <section class="sf-panel an-box">
-      <h2>Catalogue</h2>
+    <section class="sf-panel an-box" aria-labelledby="classification-heading">
+      <p class="analytics-eyebrow">Payment data quality</p><h2 id="classification-heading">Order classification</h2>
       <dl class="an-list">
-        <dt>Products listed</dt><dd>{{ total_products }}</dd>
-        <dt>Orders all time</dt><dd>{{ total_orders|intcomma }}</dd>
+        <dt>Reversed</dt><dd>{{ order_classification.reversed|intcomma }}</dd>
+        <dt>Recorded paid</dt><dd>{{ order_classification.recorded_paid|intcomma }}</dd>
+        <dt>Needs reconciliation</dt><dd>{{ order_classification.needs_reconciliation|intcomma }}</dd>
+        <dt>Unpaid</dt><dd>{{ order_classification.unpaid|intcomma }}</dd>
       </dl>
-      <p class="an-note">A "visitor" is one person per day: signed-in customers are counted once across devices, guests by an anonymous cookie. Bots and health checks are excluded. Tracking started when this dashboard was deployed.</p>
+      <p class="an-note">Reversals take precedence. These classifications are separate from the stored order and payment status fields.</p>
+    </section>
+
+    <section class="sf-panel an-box" aria-labelledby="customers-heading">
+      <p class="analytics-eyebrow">Customer base</p><h2 id="customers-heading">Purchasing customers</h2>
+      <dl class="an-list">
+        <dt>Registered accounts</dt><dd>{{ registered_accounts|intcomma }}</dd>
+        <dt>Distinct purchasers</dt><dd>{{ customers.purchasing_customers|intcomma }}</dd>
+        <dt>First-time purchasers</dt><dd>{{ customers.first_time_purchasers|intcomma }}</dd>
+        <dt>Returning purchasers</dt><dd>{{ customers.returning_purchasers|intcomma }}</dd>
+        <dt>New accounts in period</dt><dd>{{ new_accounts|intcomma }}</dd>
+      </dl>
+      <small class="an-note">Purchaser counts use user accounts with a qualifying paid order. First-time means first qualifying paid order in recorded history.</small>
+      <small class="an-note">Registered account counts include every Django user record, including staff accounts.</small>
+    </section>
+
+    <section class="sf-panel an-box" aria-labelledby="traffic-heading">
+      <p class="analytics-eyebrow">Traffic</p><h2 id="traffic-heading">Visitor activity</h2>
+      <dl class="an-list">
+        <dt>Unique visitor identities</dt><dd>{{ visitor_total|intcomma }}</dd>
+        <dt>Change vs prior period</dt><dd>{% include 'admin/_change.html' with change=visitor_change %}</dd>
+        <dt>Average visitor identities / day</dt><dd>{{ average_daily_visitors }}</dd>
+        <dt>Returning visitor identities</dt><dd>{{ returning_visitors|intcomma }} <small>({{ returning_visitors_pct }}%)</small></dd>
+        <dt>All-time tracked identities</dt><dd>{{ all_time_visitors|intcomma }}</dd>
+      </dl>
+      <p class="an-note">Daily visitor records count cookie or account identities, not verified people. Today’s count is partial.</p>
+    </section>
+
+    <section class="sf-panel an-box" aria-labelledby="entry-pages-heading">
+      <p class="analytics-eyebrow">Traffic</p><h2 id="entry-pages-heading">Top entry paths</h2>
+      {% if top_pages %}<ol class="an-rank">{% for page in top_pages %}<li><span class="an-rank-path">{{ page.first_path }}</span><span>{{ page.total|intcomma }}</span></li>{% endfor %}</ol>
+      {% else %}<p class="an-empty">No visitor paths recorded in this period.</p>{% endif %}
+      <p class="an-note">Counts are recorded visitor-days by first path, not sessions.</p>
+    </section>
+
+    <section class="sf-panel an-box" aria-labelledby="product-views-heading">
+      <p class="analytics-eyebrow">Product interest</p><h2 id="product-views-heading">Most viewed products</h2>
+      {% if trending_products %}<ol class="an-rank">{% for product in trending_products %}<li><a href="{% url 'products:product-detail' product.product_id %}">{{ product.product__name }}</a><span>{{ product.view_count|intcomma }} views</span></li>{% endfor %}</ol>
+      {% else %}<p class="an-empty">No product views recorded in this period.</p>{% endif %}
+      <p class="an-note">Recorded Django product-detail views only; Next.js storefront views are not tracked yet.</p>
+    </section>
+
+    <section class="sf-panel an-box" aria-labelledby="catalogue-heading">
+      <p class="analytics-eyebrow">Catalogue</p><h2 id="catalogue-heading">Store coverage</h2>
+      <dl class="an-list"><dt>Products in catalogue</dt><dd>{{ total_products|intcomma }}</dd></dl>
+      <p class="an-note">This count includes catalogue records regardless of stock availability.</p>
     </section>
   </div>
 </div>
 
 <style>
-  .an-kpis { display: grid; gap: 12px; grid-template-columns: repeat(2, 1fr); margin-bottom: 1rem; }
-  @media (min-width: 900px) { .an-kpis { grid-template-columns: repeat(4, 1fr); } }
-  .an-kpi { padding: 1.1rem 1.25rem; display: flex; flex-direction: column; gap: .2rem; }
-  .an-kpi span { font-size: .8rem; font-weight: 600; color: var(--sf-muted) !important; text-transform: uppercase; letter-spacing: .05em; }
-  .an-kpi strong { font-size: 2rem; line-height: 1.1; color: var(--sf-text) !important; }
-  .an-kpi small { font-size: .78rem; color: var(--sf-muted) !important; }
-  .an-kpi small span { text-transform: none; letter-spacing: 0; font-size: .78rem; }
+  .analytics-toolbar { align-items: end; }
+  .analytics-toolbar h1 { margin: 0; }
+  .analytics-toolbar > div:first-child > p:last-child { margin: .35rem 0 0; color: var(--sf-muted) !important; }
+  .analytics-eyebrow { margin: 0 0 .2rem; color: var(--sf-muted) !important; font-size: .7rem; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; }
+  .analytics-actions { display: flex; align-items: end; gap: .55rem; flex-wrap: wrap; }
+  .analytics-period-form { display: grid; gap: .2rem; }
+  .analytics-period-form label { color: var(--sf-muted) !important; font-size: .72rem; font-weight: 600; }
+  .analytics-period-form select { min-height: 36px; padding: .35rem 2rem .35rem .55rem; border: 1px solid var(--sf-border); border-radius: 8px; color: var(--sf-text) !important; background: var(--sf-panel); }
+  .analytics-period-note, .analytics-definition { color: var(--sf-muted) !important; font-size: .8rem; margin: .45rem 0 1rem; }
+  .analytics-section-heading { display: flex; align-items: end; justify-content: space-between; gap: 1rem; margin: 1.25rem 0 .65rem; }
+  .analytics-section-heading h2 { margin: 0; font-size: 1.15rem; color: var(--sf-text) !important; }
+  .analytics-section-heading > p { margin: 0; color: var(--sf-muted) !important; font-size: .82rem; }
+  .an-kpis { display: grid; gap: 10px; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: .4rem; }
+  @media (min-width: 760px) { .an-kpis-financial { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  @media (min-width: 1120px) { .an-kpis-financial { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+  .an-kpi { padding: 1rem; min-width: 0; display: flex; flex-direction: column; gap: .25rem; }
+  .an-kpi > span { color: var(--sf-muted) !important; font-size: .75rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+  .an-kpi strong { overflow-wrap: anywhere; color: var(--sf-text) !important; font-size: clamp(1.35rem, 3vw, 1.9rem); line-height: 1.15; }
+  .an-kpi small { color: var(--sf-muted) !important; font-size: .76rem; }
   .an-kpi-main { border-color: var(--sf-brand); }
   .an-up { color: var(--sf-success) !important; font-weight: 700; }
   .an-down { color: var(--sf-brand) !important; font-weight: 700; }
-  .an-chart-wrap { padding: 1.25rem 1.25rem .75rem; margin-bottom: 1rem; }
-  .an-chart-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; flex-wrap: wrap; margin-bottom: 1rem; }
-  .an-chart-head h2 { font-size: 1.05rem; margin: 0; color: var(--sf-text) !important; }
-  .an-chart { display: grid; grid-template-columns: repeat(30, 1fr); gap: 4px; height: 220px; align-items: end; padding-bottom: 22px; position: relative; border-bottom: 1px solid var(--sf-border); }
-  .an-bar-col { position: relative; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
-  .an-bar { width: 100%; min-height: 2px; border-radius: 3px 3px 0 0; background: #fda29b; transition: background .15s; }
+  .an-chart-wrap { padding: 1.2rem; margin: .8rem 0 1rem; }
+  .an-chart-head { display: flex; justify-content: space-between; align-items: end; gap: 1rem; flex-wrap: wrap; margin-bottom: 1rem; }
+  .an-chart-head h2 { margin: 0; color: var(--sf-text) !important; font-size: 1.05rem; }
+  .analytics-chart-summary { color: var(--sf-muted) !important; font-size: .82rem; }
+  .an-chart-scroll { overflow-x: auto; overscroll-behavior-inline: contain; padding: 0 .1rem .5rem; }
+  .an-chart { display: grid; grid-template-columns: repeat(var(--chart-days, 30), minmax(7px, 1fr)); gap: 3px; min-width: max(100%, 520px); height: 190px; align-items: end; padding: 0 0 24px; border-bottom: 1px solid var(--sf-border); }
+  .an-bar-col { position: relative; height: 100%; display: flex; justify-content: end; align-items: center; flex-direction: column; }
+  .an-bar { width: 100%; min-height: 2px; border-radius: 3px 3px 0 0; background: #fda29b; }
   .an-bar.is-today { background: var(--sf-brand); }
-  .an-bar-col:hover .an-bar { background: var(--sf-brand-hover); }
-  .an-bar-val { font-size: .62rem; color: var(--sf-muted) !important; margin-bottom: 2px; }
-  .an-signup { position: absolute; bottom: -14px; width: 6px; height: 6px; border-radius: 50%; background: #12b76a; }
-  .an-bar-label { position: absolute; bottom: -22px; font-size: .65rem; white-space: nowrap; color: var(--sf-muted) !important; }
-  @media (max-width: 640px) { .an-bar-val { display: none; } .an-chart { gap: 2px; } }
-  .an-legend { margin: 1.1rem 0 0; font-size: .78rem; color: var(--sf-muted) !important; }
-  .an-key { display: inline-block; width: 10px; height: 10px; border-radius: 2px; background: #fda29b; vertical-align: -1px; }
-  .an-key-dot { border-radius: 50%; background: #12b76a; width: 8px; height: 8px; }
-  .an-grid { display: grid; gap: 12px; grid-template-columns: 1fr; }
-  @media (min-width: 768px) { .an-grid { grid-template-columns: repeat(2, 1fr); } }
-  @media (min-width: 1100px) { .an-grid { grid-template-columns: repeat(3, 1fr); } }
-  .an-box { padding: 1.25rem; }
-  .an-box h2 { font-size: .95rem; font-weight: 700; margin: 0 0 .85rem; color: var(--sf-text) !important; }
-  .an-list { display: grid; grid-template-columns: 1fr auto; gap: .55rem 1rem; margin: 0; font-size: .9rem; }
-  .an-list dt { font-weight: 400; color: var(--sf-text-2) !important; }
-  .an-list dd { margin: 0; text-align: right; font-weight: 700; color: var(--sf-text) !important; }
-  .an-list dd small { font-weight: 400; color: var(--sf-muted) !important; }
-  .an-rank { list-style: none; margin: 0; padding: 0; counter-reset: r; font-size: .88rem; }
-  .an-rank li { counter-increment: r; display: flex; gap: .6rem; align-items: center; padding: .45rem 0; border-top: 1px solid var(--sf-border); }
+  .an-bar-label { position: absolute; bottom: -22px; font-size: .62rem; white-space: nowrap; color: var(--sf-muted) !important; }
+  .analytics-data-details { margin-top: .55rem; font-size: .82rem; }
+  .analytics-data-details summary { width: fit-content; cursor: pointer; color: var(--sf-brand) !important; font-weight: 600; }
+  .analytics-table-wrap { overflow-x: auto; margin-top: .6rem; }
+  .analytics-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  .analytics-table caption { padding: .45rem; text-align: left; font-weight: 600; }
+  .analytics-table th, .analytics-table td { padding: .5rem; text-align: right; border-bottom: 1px solid var(--sf-border); white-space: nowrap; }
+  .analytics-table th:first-child, .analytics-table td:first-child { text-align: left; }
+  .analytics-table thead { color: var(--sf-muted) !important; }
+  .an-grid { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+  @media (min-width: 760px) { .an-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (min-width: 1120px) { .an-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  .an-box { min-width: 0; padding: 1.15rem; }
+  .an-box h2 { margin: 0 0 .8rem; color: var(--sf-text) !important; font-size: .98rem; }
+  .an-list { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .55rem .8rem; margin: 0; font-size: .87rem; }
+  .an-list dt { color: var(--sf-text-2) !important; }
+  .an-list dd { margin: 0; text-align: right; font-weight: 700; color: var(--sf-text) !important; font-variant-numeric: tabular-nums; }
+  .an-list dd small { color: var(--sf-muted) !important; font-weight: 400; }
+  .an-rank { list-style: none; margin: 0; padding: 0; counter-reset: r; font-size: .86rem; }
+  .an-rank li { counter-increment: r; display: flex; gap: .6rem; align-items: center; padding: .48rem 0; border-top: 1px solid var(--sf-border); }
   .an-rank li:first-child { border-top: 0; }
-  .an-rank li::before { content: counter(r); width: 20px; color: var(--sf-muted); font-weight: 600; }
-  .an-rank a { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--sf-text) !important; text-decoration: none; }
+  .an-rank li::before { content: counter(r); width: 1.2rem; color: var(--sf-muted); font-weight: 600; }
+  .an-rank a, .an-rank-path { flex: 1; min-width: 0; overflow-wrap: anywhere; color: var(--sf-text) !important; text-decoration: none; }
   .an-rank a:hover { color: var(--sf-brand) !important; }
-  .an-rank span { color: var(--sf-muted) !important; white-space: nowrap; }
-  .an-empty, .an-note { font-size: .82rem; color: var(--sf-muted) !important; margin: .75rem 0 0; }
+  .an-rank > li > span:last-child { color: var(--sf-muted) !important; white-space: nowrap; }
+  .an-empty, .an-note { display: block; margin: .75rem 0 0; color: var(--sf-muted) !important; font-size: .78rem; }
+  @media (max-width: 560px) { .analytics-toolbar { align-items: start; } .analytics-actions { width: 100%; } .analytics-period-form { flex: 1; } .analytics-period-form select { width: 100%; } .analytics-section-heading { align-items: start; flex-direction: column; } }
 </style>
 {% endblock %}

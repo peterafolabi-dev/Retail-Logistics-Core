@@ -869,10 +869,8 @@ class VisitorAnalyticsTests(TestCase):
         self.client.login(username='boss', password='pass12345')
         response = self.client.get(reverse('products:dashboard'))
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.context['dau'], 2)
-        self.assertEqual(response.context['wau'], 2)
-        self.assertEqual(response.context['mau'], 3)
-        self.assertEqual(response.context['returning'], 1)
+        self.assertEqual(response.context['visitor_total'], 3)
+        self.assertEqual(response.context['returning_visitors'], 1)
         self.assertEqual(len(response.context['chart']), 30)
 
 
@@ -996,11 +994,11 @@ class CustomersDashboardTests(TestCase):
         self.assertIn('ada@example.com', body)
         self.assertIn('Email', body)
 
-    def test_analytics_dashboard_lists_newest_signups(self):
+    def test_analytics_dashboard_does_not_expose_signup_personal_information(self):
         self.client.login(username='boss', password='x')
         r = self.client.get(reverse('products:dashboard'))
-        self.assertContains(r, 'Newest sign-ups')
-        self.assertContains(r, 'bayo@example.com')
+        self.assertContains(r, 'Purchasing customers')
+        self.assertNotContains(r, 'bayo@example.com')
 
 
 @override_settings(PAYSTACK_SECRET_KEY='sk_test_not_real')

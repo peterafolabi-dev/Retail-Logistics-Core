@@ -229,7 +229,6 @@
   .rc-claim-btn:disabled { opacity: 0.7; transform: none; cursor: default; }
 </style>
 
-<script src="https://js.paystack.co/v1/inline.js" defer></script>
 <script>
   document.addEventListener('DOMContentLoaded', () => {
     const button = document.getElementById('wallet-topup-btn');
@@ -244,37 +243,31 @@
         return;
       }
 
-      if (!window.PaystackPop || !window.PaystackPop.setup) {
-        window.showToast ? window.showToast('Paystack is still loading. Please try again in a moment.', 'error') : alert('Paystack is still loading. Please try again in a moment.');
+      const csrfToken = document.cookie.split('; ').find(row => row.startsWith('csrftoken='))?.split('=')[1];
+      if (!csrfToken) {
+        window.showToast ? window.showToast('Please refresh and try again.', 'error') : alert('Please refresh and try again.');
         return;
       }
-
-      const email = '{{ user_email|default:"" }}';
-      if (!email) {
-        window.showToast ? window.showToast('Your account email is missing. Please update your profile.', 'error') : alert('Your account email is missing. Please update your profile.');
-        return;
-      }
-
-      const reference = 'WALLET-' + Date.now() + '-' + Math.floor(Math.random() * 1000000);
-      const handler = window.PaystackPop.setup({
-        key: '{{ paystack_public_key|default:"" }}',
-        email: email,
-        amount: Math.round(amountNumber * 100),
-        currency: 'NGN',
-        ref: reference,
-        metadata: {
-          custom_fields: [
-            { display_name: 'Wallet Top Up', variable_name: 'wallet_top_up', value: 'true' }
-          ]
+      button.disabled = true;
+      fetch('{% url "products:wallet-topup-initialize" %}', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRFToken': decodeURIComponent(csrfToken),
         },
-        callback: function(response) {
-          window.location.href = '{% url "products:wallet-topup-verify" %}?reference=' + response.reference;
-        },
-        onClose: function() {
-          window.showToast ? window.showToast('Wallet top-up cancelled.', 'info') : alert('Wallet top-up cancelled.');
-        }
-      });
-      handler.openIframe();
+        body: JSON.stringify({ amount: amountNumber }),
+      })
+        .then(async (response) => {
+          const data = await response.json();
+          if (!response.ok || !data.success || !data.authorization_url) {
+            throw new Error(data.error || 'Wallet top-up could not be started.');
+          }
+          window.location.assign(data.authorization_url);
+        })
+        .catch((error) => {
+          window.showToast ? window.showToast(error.message, 'error') : alert(error.message);
+          button.disabled = false;
+        });
     });
   });
 

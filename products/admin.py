@@ -10,13 +10,31 @@ from .models import (
     DiscountCode, Newsletter, SellerProfile, SellerVerification,
     ProductAuthentication, DispatchEvidence, SavingsGoal, Referral,
     BuyerMilestone, DeliverySlot, PickupHub, ReturnRequest, ProductOffer,
-    OrderExtra
+    OrderExtra, PaymentAttempt
 )
 
 # 🎨 Customize Admin Site
 admin.site.site_header = "RedCart Admin Dashboard"
 admin.site.site_title = "RedCart Admin"
 admin.site.index_title = "Welcome to RedCart Admin"
+
+
+@admin.register(PaymentAttempt)
+class PaymentAttemptAdmin(admin.ModelAdmin):
+    list_display = ('reference', 'kind', 'status', 'user', 'amount', 'currency', 'created_at')
+    list_filter = ('kind', 'status', 'currency', 'created_at')
+    search_fields = ('reference', 'email', 'user__username', 'user__email')
+    readonly_fields = tuple(field.name for field in PaymentAttempt._meta.fields)
+    ordering = ('-created_at',)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
 
 # ============ PRODUCT MANAGEMENT ============

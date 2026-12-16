@@ -28,6 +28,7 @@ urlpatterns = [
 
     # Paystack payment verification
     path('payments/callback/', product_views.paystack_callback, name='paystack-callback'),
+    path('payments/webhook/', product_views.paystack_webhook, name='paystack-webhook'),
     path('products/payment/verify/', product_views.paystack_verify, name='paystack-verify'),
 
     # Primary product routes

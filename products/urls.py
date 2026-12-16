@@ -28,6 +28,7 @@ urlpatterns = [
     # 💳 Checkout & payments
     path('checkout/', views.checkout, name='checkout'),
     path('confirm-payment/', views.confirm_payment, name='confirm-payment'),
+    path('payments/initialize/', views.paystack_checkout_initialize, name='paystack-initialize'),
     path('order-success/<int:order_id>/', views.order_success, name='order-success'),
     path('api/apply-coupon/', views.apply_coupon, name='api-apply-coupon'),
     path('api/remove-coupon/', views.remove_coupon, name='api-remove-coupon'),
@@ -60,6 +61,7 @@ urlpatterns = [
     path('referrals/', views.referral_program, name='referrals'),
     path('r/<str:code>/', views.referral_landing, name='referral'),
     path('wallet/topup/verify/', views.wallet_topup_verify, name='wallet-topup-verify'),
+    path('wallet/topup/initialize/', views.wallet_topup_initialize, name='wallet-topup-initialize'),
     path('api/rewards/status/', views.daily_reward_status, name='daily-reward-status'),
     path('api/rewards/claim/', views.claim_daily_reward_view, name='claim-daily-reward'),
     
@@ -79,6 +81,7 @@ urlpatterns = [
     path('newsletter/unsubscribe/', views.newsletter_unsubscribe, name='newsletter-unsubscribe'),
     path('newsletter/unsubscribe/<str:token>/', views.newsletter_unsubscribe_token, name='newsletter-unsubscribe-token'),
     path('cron/daily-newsletter/', views.cron_daily_newsletter, name='cron-daily-newsletter'),
+    path('cron/reconcile-payments/', views.cron_reconcile_payments, name='cron-reconcile-payments'),
 
     # 📝 Blog & Content Pages
     path('blog/', views.blog_page, name='blog'),

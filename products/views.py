@@ -1,7 +1,11 @@
 import logging
+import hashlib
+import hmac
+import hmac
 
 from django.shortcuts import render, redirect, get_object_or_404
 from django.db.models import Q, F
+from django.db import DatabaseError, IntegrityError, connection, transaction
 from django.contrib import messages, auth
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.models import User
@@ -15,13 +19,15 @@ import json
 import traceback
 import urllib.request
 import urllib.error
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
+import uuid
+import time
 
 from django.urls import reverse
 from django.http import JsonResponse, HttpResponse
-from .models import Product, Comment, Order, OrderItem, Wishlist, AbandonedCart, Coupon, Review, Wallet, WalletTransaction, UserAddress, ChatConversation, ChatMessage, ProductAuthentication
+from .models import Product, Comment, Order, OrderItem, Wishlist, AbandonedCart, Coupon, Review, Wallet, WalletTransaction, UserAddress, ChatConversation, ChatMessage, ProductAuthentication, PaymentAttempt, FirebaseIdentity, InventoryLog
 from .ai_descriptions import generate_description
-from .utils import get_product_recommendations_ai, get_ai_chat_response, update_stock
+from .utils import get_product_recommendations_ai, get_ai_chat_response, send_order_confirmation_email
 from . import fraud_detection
 from . import login_rewards
 from . import referrals
@@ -115,67 +121,131 @@ def require_login_with_message(view_func):
 
 # ============ FIREBASE AUTH ============
 
+class FirebaseTokenError(ValueError):
+    pass
+
+
+class FirebaseVerificationUnavailable(RuntimeError):
+    pass
+
+
+def _verify_firebase_id_token(id_token):
+    """Verify Firebase RS256 signature and all project/identity claims."""
+    import jwt
+    import requests
+
+    project_id = getattr(settings, 'FIREBASE_PROJECT_ID', '').strip()
+    if not project_id:
+        raise FirebaseVerificationUnavailable('Firebase project is not configured.')
+    try:
+        header = jwt.get_unverified_header(id_token)
+    except jwt.PyJWTError as exc:
+        raise FirebaseTokenError('Invalid Firebase token.') from exc
+    if header.get('alg') != 'RS256' or not header.get('kid'):
+        raise FirebaseTokenError('Invalid Firebase signing key.')
+
+    cache_key = f'firebase_secure_token_jwks:{project_id}'
+    jwks = cache.get(cache_key)
+    if not jwks:
+        try:
+            response = requests.get(
+                'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com',
+                timeout=5,
+            )
+            response.raise_for_status()
+            jwks = response.json().get('keys', [])
+            if not isinstance(jwks, list) or not jwks:
+                raise ValueError('No Firebase signing keys returned.')
+            cache.set(cache_key, jwks, 3600)
+        except Exception as exc:
+            raise FirebaseVerificationUnavailable('Firebase signing keys are unavailable.') from exc
+
+    jwk_data = next((item for item in jwks if isinstance(item, dict) and item.get('kid') == header['kid']), None)
+    if not jwk_data:
+        cache.delete(cache_key)
+        raise FirebaseTokenError('Unknown Firebase signing key.')
+    try:
+        signing_key = jwt.PyJWK.from_dict(jwk_data, algorithm='RS256').key
+        claims = jwt.decode(
+            id_token,
+            signing_key,
+            algorithms=['RS256'],
+            audience=project_id,
+            issuer=f'https://securetoken.google.com/{project_id}',
+            options={'require': ['exp', 'iat', 'sub', 'aud', 'iss']},
+            leeway=30,
+        )
+    except jwt.PyJWTError as exc:
+        raise FirebaseTokenError('Invalid Firebase token claims.') from exc
+
+    email = claims.get('email')
+    uid = claims.get('sub')
+    if not isinstance(email, str) or not email.strip() or claims.get('email_verified') is not True:
+        raise FirebaseTokenError('A verified email is required.')
+    if not isinstance(uid, str) or not uid or len(uid) > 128:
+        raise FirebaseTokenError('Invalid Firebase user identity.')
+    return {'uid': uid, 'email': email.strip(), 'name': str(claims.get('name', ''))[:150]}
+
+
 @csrf_exempt
 def firebase_auth_callback(request):
     if request.method != 'POST':
         return JsonResponse({'success': False, 'error': 'Invalid method.'}, status=405)
-
-    try:
-        payload = json.loads(request.body.decode('utf-8') or '{}')
-    except ValueError:
+    payload = _request_payload(request)
+    if payload is None:
         return JsonResponse({'success': False, 'error': 'Invalid JSON.'}, status=400)
-
     id_token = payload.get('token')
-    if not id_token:
-        return JsonResponse({'success': False, 'error': 'Token required.'}, status=400)
+    if not isinstance(id_token, str) or not id_token or len(id_token) > 12000:
+        return JsonResponse({'success': False, 'error': 'A valid token is required.'}, status=400)
 
     try:
-        verify_url = f'https://oauth2.googleapis.com/tokeninfo?id_token={id_token}'
-        with urllib.request.urlopen(verify_url) as response:
-            token_data = json.loads(response.read().decode())
+        identity_claims = _verify_firebase_id_token(id_token)
+    except FirebaseTokenError:
+        return JsonResponse({'success': False, 'error': 'Firebase token is invalid or the email is not verified.'}, status=401)
+    except FirebaseVerificationUnavailable:
+        logger.exception('Firebase token verification is unavailable')
+        return JsonResponse({'success': False, 'error': 'Sign-in is temporarily unavailable.'}, status=503)
 
-        expected_audience = '774139839237-3e62lmii9cvo2ju690b5hsb79cksol4e.apps.googleusercontent.com'
-        if token_data.get('aud') != expected_audience:
-            return JsonResponse({'success': False, 'error': 'Invalid token audience.'}, status=401)
+    email = identity_claims['email']
+    uid = identity_claims['uid']
+    try:
+        with transaction.atomic():
+            identity = FirebaseIdentity.objects.select_for_update().select_related('user').filter(firebase_uid=uid).first()
+            if identity:
+                if identity.email.casefold() != email.casefold() or identity.user.email.casefold() != email.casefold():
+                    return JsonResponse({'success': False, 'error': 'This sign-in identity conflicts with the linked account.'}, status=409)
+                user = identity.user
+                created = False
+            else:
+                user = User.objects.select_for_update().filter(email__iexact=email).first()
+                created = user is None
+                if user is None:
+                    base_username = email.split('@', 1)[0][:140] or 'customer'
+                    username = base_username
+                    suffix = 1
+                    while User.objects.filter(username=username).exists():
+                        username = f'{base_username[:130]}{suffix}'
+                        suffix += 1
+                    user = User.objects.create_user(username=username, email=email, password=None)
+                if FirebaseIdentity.objects.filter(user=user).exists():
+                    return JsonResponse({'success': False, 'error': 'A different Firebase identity is already linked to this account.'}, status=409)
+                FirebaseIdentity.objects.create(user=user, firebase_uid=uid, email=email)
 
-        email = token_data.get('email')
-        name = token_data.get('name', '')
-        if not email:
-            return JsonResponse({'success': False, 'error': 'No email in token.'}, status=400)
+            if not user.is_active:
+                return JsonResponse({'success': False, 'error': 'This account is inactive.'}, status=403)
+            if identity_claims['name'] and not user.first_name:
+                parts = identity_claims['name'].split(' ', 1)
+                user.first_name = parts[0]
+                user.last_name = parts[1] if len(parts) > 1 else ''
+                user.save(update_fields=['first_name', 'last_name'])
+    except IntegrityError:
+        return JsonResponse({'success': False, 'error': 'This Firebase identity or email is already linked to another account.'}, status=409)
 
-        user = User.objects.filter(email__iexact=email).first()
-        created = False
+    user.backend = 'django.contrib.auth.backends.ModelBackend'
+    login(request, user)
+    messages.success(request, f"Welcome back, {user.first_name or user.username}!")
+    return JsonResponse({'success': True, 'created': created, 'email': email, 'redirect': '/products/'})
 
-        if not user:
-            created = True
-            base_username = email.split('@')[0]
-            username = base_username
-            counter = 1
-            while User.objects.filter(username=username).exists():
-                username = f"{base_username}{counter}"
-                counter += 1
-            user = User.objects.create_user(username=username, email=email, password=None)
-
-        if name and not user.first_name:
-            parts = name.split(' ', 1)
-            user.first_name = parts[0]
-            user.last_name = parts[1] if len(parts) > 1 else ''
-            user.save()
-
-        user.backend = 'django.contrib.auth.backends.ModelBackend'
-        login(request, user)
-
-        messages.success(request, f"✅ Welcome back, {user.first_name or user.username}!")
-
-        return JsonResponse({'success': True, 'created': created, 'email': email, 'redirect': '/products/'})
-
-    except urllib.error.URLError:
-        return JsonResponse({'success': False, 'error': 'Token verification failed.'}, status=401)
-    except Exception as e:
-        return JsonResponse({'success': False, 'error': str(e)}, status=500)
-
-
-# ============ PAYSTACK PAYMENT VERIFY ============
 
 def _get_paystack_callback_url(request):
     configured = getattr(settings, 'PAYSTACK_CALLBACK_URL', '').strip()
@@ -195,203 +265,666 @@ def _calculate_insurance_cost(total_after_coupon, insurance_opted):
     return 0.0
 
 
-def _create_paid_order_from_cart(request, amount, insurance_opted=False, insurance_cost=0.0, reference=None, shipping_address_id=None):
+class PurchaseValidationError(ValueError):
+    pass
+
+
+def _retry_sqlite_lock(operation, attempts=6):
+    """SQLite has no row-level FOR UPDATE; retry transient writer contention in dev/tests."""
+    for retry in range(attempts):
+        try:
+            return operation()
+        except DatabaseError as exc:
+            if connection.vendor != 'sqlite' or 'locked' not in str(exc).lower() or retry == attempts - 1:
+                raise
+            time.sleep(0.025 * (retry + 1))
+
+
+def _current_unit_price(product):
+    return Decimal(str(product.sale_price if product.has_active_sale else product.price)).quantize(Decimal('0.01'))
+
+
+def _capture_purchase(request, address_id, insurance_opted=False, lock_products=False):
+    """Build a purchase from current database prices, never browser totals/prices."""
     cart = request.session.get('cart', {})
-    products, cart_total = _get_cart_products(request, cart)
-    _, coupon_discount = _get_coupon_values(request, cart_total)
-    total_after_coupon = max(cart_total - coupon_discount, 0)
+    if not isinstance(cart, dict) or not cart:
+        raise PurchaseValidationError('Your cart is empty.')
 
-    insurance_cost = _calculate_insurance_cost(total_after_coupon, insurance_opted)
-
-    shipping_address = UserAddress.objects.filter(
-        id=shipping_address_id,
-        user=request.user,
-    ).first() if shipping_address_id else None
-
-    order = Order.objects.create(
-        user=request.user,
-        shipping_address=shipping_address,
-        subtotal=cart_total,
-        discount=coupon_discount,
-        insurance_opted=insurance_opted,
-        insurance_cost=insurance_cost,
-        is_paid=True,
-        payment_status='paid',
-        status='confirmed',
-        escrow_status='held',
-    )
-    if reference:
-        order.notes = f'Paystack reference: {reference}'
-        order.save(update_fields=['notes'])
-
-    items_html = '<table style="width: 100%; border-collapse: collapse;"><tr style="background: #f5f5f5;"><th style="padding: 8px; text-align: left; border-bottom: 1px solid #ddd;">Product</th><th style="padding: 8px; text-align: center; border-bottom: 1px solid #ddd;">Qty</th><th style="padding: 8px; text-align: right; border-bottom: 1px solid #ddd;">Price</th></tr>'
-
+    normalized = []
     for product_id, item_data in cart.items():
         try:
-            product = Product.objects.get(id=int(product_id))
-            if isinstance(item_data, dict):
-                quantity = int(item_data.get('quantity', 1))
-                price = float(item_data.get('price', product.sale_price if product.has_active_sale else product.price))
-            else:
-                quantity = int(item_data or 1)
-                price = float(product.sale_price if product.has_active_sale else product.price)
+            product_pk = int(product_id)
+            raw_quantity = item_data.get('quantity', 1) if isinstance(item_data, dict) else item_data
+            quantity = int(raw_quantity)
+        except (TypeError, ValueError, AttributeError):
+            raise PurchaseValidationError('Your cart contains an invalid item.')
+        if quantity < 1 or quantity > 10000:
+            raise PurchaseValidationError('Please choose a valid quantity.')
+        normalized.append((product_pk, quantity))
 
-            OrderItem.objects.create(
-                order=order,
-                product=product,
-                quantity=quantity,
-                price=price
-            )
-            update_stock(product, -quantity, reason='sale')
-            items_html += f'<tr><td style="padding: 8px; border-bottom: 1px solid #eee;">{product.name}</td><td style="padding: 8px; text-align: center; border-bottom: 1px solid #eee;">{quantity}</td><td style="padding: 8px; text-align: right; border-bottom: 1px solid #eee;">₦{price:,.2f}</td></tr>'
-        except (Product.DoesNotExist, ValueError, TypeError):
-            continue
+    products = {}
+    queryset = Product.objects.filter(pk__in=[pk for pk, _ in normalized]).order_by('pk')
+    if lock_products:
+        queryset = queryset.select_for_update()
+    products = {product.pk: product for product in queryset}
+    if len(products) != len(normalized):
+        raise PurchaseValidationError('A product in your cart is no longer available.')
 
-    items_html += '</table>'
+    lines = []
+    subtotal = Decimal('0.00')
+    for product_pk, quantity in normalized:
+        product = products[product_pk]
+        if product.available_stock < quantity:
+            raise PurchaseValidationError(f'Only {max(product.available_stock, 0)} of {product.name} are available.')
+        unit_price = _current_unit_price(product)
+        subtotal += unit_price * quantity
+        lines.append({'product_id': product.pk, 'quantity': quantity, 'unit_price': str(unit_price)})
 
-    # Send order confirmation email to customer
+    coupon_code, coupon_discount_float = _get_coupon_values(request, float(subtotal))
+    coupon_discount = Decimal(str(coupon_discount_float)).quantize(Decimal('0.01'))
+    total_after_coupon = max(subtotal - coupon_discount, Decimal('0.00'))
+    insurance_cost = Decimal(str(_calculate_insurance_cost(float(total_after_coupon), insurance_opted))).quantize(Decimal('0.01'))
+    amount = total_after_coupon + insurance_cost
+
     try:
-        send_mail(
-            subject=f'📦 Order Confirmation #{order.id}',
-            message=f'Hi {request.user.first_name or request.user.username},\n\nThank you for your purchase! Your order #{order.id} has been confirmed.\n\nAmount: ₦{amount:,.2f}\n\nWe will notify you when your items ship.\n\nBest regards,\nRedCart Team',
-            from_email=settings.DEFAULT_FROM_EMAIL,
-            recipient_list=[request.user.email],
-            html_message=f'''
-            <h2>📦 Order Confirmation</h2>
-            <p>Hi {request.user.first_name or request.user.username},</p>
-            <p>Thank you for your purchase! Your order has been confirmed.</p>
-            <p><strong>Order ID:</strong> #{order.id}</p>
-            <h3>Order Details:</h3>
-            {items_html}
-            <p style="margin-top: 15px;"><strong>Total Amount:</strong> ₦{amount:,.2f}</p>
-            <p>We will notify you when your items ship.</p>
-            <hr>
-            <p>If you have any questions, please reply to this email or visit our support page.</p>
-            <p>Best regards,<br><strong>RedCart Team</strong></p>
-            ''',
-            fail_silently=False,
-        )
-    except Exception as e:
-        print(f'Error sending order confirmation email: {str(e)}')
+        address_id = int(address_id)
+    except (TypeError, ValueError):
+        raise PurchaseValidationError('Please choose a valid delivery address.')
+    address = UserAddress.objects.filter(pk=address_id, user=request.user).first()
+    if address is None:
+        raise PurchaseValidationError('Please choose a valid delivery address.')
 
-    # Send order notification to admin
-    try:
-        send_mail(
-            subject=f'📦 New Order #{order.id} from {request.user.first_name or request.user.username}',
-            message=f'New order received:\n\nOrder ID: {order.id}\nCustomer: {request.user.first_name or request.user.username}\nEmail: {request.user.email}\nAmount: ₦{amount:,.2f}',
-            from_email=settings.DEFAULT_FROM_EMAIL,
-            recipient_list=[settings.DEFAULT_FROM_EMAIL],
-            html_message=f'''
-            <h2>📦 New Order Received</h2>
-            <p><strong>Order ID:</strong> #{order.id}</p>
-            <p><strong>Customer:</strong> {request.user.first_name or request.user.username}</p>
-            <p><strong>Email:</strong> {request.user.email}</p>
-            <p><strong>Amount:</strong> ₦{amount:,.2f}</p>
-            <h3>Items:</h3>
-            {items_html}
-            <p><a href="{settings.SITE_URL}/admin/products/order/{order.id}/change/">View in Admin</a></p>
-            ''',
-            fail_silently=False,
-        )
-    except Exception as e:
-        print(f'Error sending order admin notification: {str(e)}')
+    return {
+        'items': lines,
+        'subtotal': str(subtotal),
+        'discount': str(coupon_discount),
+        'coupon_code': coupon_code,
+        'insurance_opted': bool(insurance_opted and insurance_cost > 0),
+        'insurance_cost': str(insurance_cost),
+        'amount': amount,
+        'address': address,
+        'shipping_snapshot': {
+            'full_name': address.full_name,
+            'phone': address.phone,
+            'street_address': address.street_address,
+            'city': address.city,
+            'state': address.state,
+            'postal_code': address.postal_code,
+            'country': address.country,
+        },
+    }
 
+
+def _decrement_stock_locked(product_id, quantity):
+    """Atomically decrement a locked row and refuse oversells on all DB backends."""
+    product = Product.objects.select_for_update().get(pk=product_id)
+    if product.stock_quantity is None:
+        filters = {'stock_quantity__isnull': True, 'stock__gte': quantity}
+        field = 'stock'
+    else:
+        filters = {'stock_quantity__gte': quantity}
+        field = 'stock_quantity'
+    updated = Product.objects.filter(pk=product_id, **filters).update(**{field: F(field) - quantity})
+    if not updated:
+        raise PurchaseValidationError(f'Not enough stock for {product.name}. Please update your cart.')
+    InventoryLog.objects.create(product=product, quantity_changed=-quantity, reason='sale')
+    return product
+
+
+def _create_order_from_purchase(user, purchase, *, paid, payment_attempt=None, idempotency_key=None):
+    address = purchase['address']
+    order = Order.objects.create(
+        user=user,
+        shipping_address=address,
+        shipping_address_snapshot=purchase.get('shipping_snapshot', {}),
+        payment_attempt=payment_attempt,
+        idempotency_key=idempotency_key,
+        subtotal=float(purchase['subtotal']),
+        discount=float(purchase['discount']),
+        insurance_opted=purchase['insurance_opted'],
+        insurance_cost=float(purchase['insurance_cost']),
+        is_paid=paid,
+        payment_status='paid' if paid else 'unpaid',
+        status='confirmed' if paid else 'pending',
+        escrow_status='held' if paid else 'pending',
+    )
+    for line in purchase['items']:
+        product = _decrement_stock_locked(line['product_id'], line['quantity'])
+        OrderItem.objects.create(
+            order=order,
+            product=product,
+            quantity=line['quantity'],
+            price=float(Decimal(line['unit_price'])),
+        )
     return order
+
+
+def _paystack_initialize(request, attempt, channels=None):
+    if not settings.PAYSTACK_SECRET_KEY:
+        raise PurchaseValidationError('Online payments are temporarily unavailable.')
+    import requests
+    payload = {
+        'email': attempt.email,
+        'amount': int(attempt.amount * 100),
+        'currency': attempt.currency,
+        'reference': attempt.reference,
+        # This callback dispatches from the server-stored attempt kind. Do not
+        # send a client-selected payment type to Paystack or trust it on return.
+        'callback_url': _get_paystack_callback_url(request),
+        'metadata': {'payment_attempt_id': attempt.pk, 'payment_kind': attempt.kind},
+    }
+    if channels:
+        payload['channels'] = channels
+    response = requests.post(
+        'https://api.paystack.co/transaction/initialize',
+        headers={'Authorization': f'Bearer {settings.PAYSTACK_SECRET_KEY}', 'Content-Type': 'application/json'},
+        json=payload,
+        timeout=15,
+    )
+    response.raise_for_status()
+    data = response.json()
+    transaction_data = data.get('data') or {}
+    if not data.get('status') or transaction_data.get('reference') != attempt.reference or not transaction_data.get('authorization_url'):
+        raise PurchaseValidationError('Paystack could not initialize this payment.')
+    return transaction_data['authorization_url']
+
+
+def _request_payload(request):
+    try:
+        payload = json.loads(request.body.decode('utf-8') or '{}')
+    except (UnicodeDecodeError, ValueError):
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+@require_POST
+@cart_login_required
+def paystack_checkout_initialize(request):
+    payload = _request_payload(request)
+    if payload is None:
+        return JsonResponse({'success': False, 'error': 'Invalid request.'}, status=400)
+    address_id = payload.get('shipping_address_id')
+    insurance_opted = str(payload.get('insurance_opted', '')).lower() in {'true', '1', 'yes'}
+    channel = payload.get('payment_channel', 'card')
+    channel_map = {'card': ['card'], 'bank': ['bank'], 'ussd': ['ussd']}
+    if channel not in channel_map:
+        return JsonResponse({'success': False, 'error': 'Choose a valid payment method.'}, status=400)
+    if not request.user.email:
+        return JsonResponse({'success': False, 'error': 'Add an email to your account before paying.'}, status=400)
+
+    try:
+        purchase = _capture_purchase(request, address_id, insurance_opted)
+    except PurchaseValidationError as exc:
+        return JsonResponse({'success': False, 'error': str(exc)}, status=400)
+
+    attempt = PaymentAttempt.objects.create(
+        user=request.user,
+        kind='checkout',
+        email=request.user.email.strip().lower(),
+        amount=purchase['amount'],
+        currency='NGN',
+        expires_at=timezone.now() + timedelta(hours=24),
+        cart_snapshot={
+            'items': purchase['items'],
+            'subtotal': purchase['subtotal'],
+            'discount': purchase['discount'],
+            'insurance_cost': purchase['insurance_cost'],
+            'amount': str(purchase['amount']),
+        },
+        shipping_address=purchase['address'],
+        shipping_snapshot=purchase['shipping_snapshot'],
+        insurance_opted=purchase['insurance_opted'],
+        coupon_code=purchase['coupon_code'] or '',
+    )
+    try:
+        authorization_url = _paystack_initialize(request, attempt, channel_map[channel])
+        attempt.status = 'initialized'
+        attempt.save(update_fields=['status', 'updated_at'])
+        return JsonResponse({'success': True, 'authorization_url': authorization_url})
+    except Exception:
+        logger.exception('Paystack initialization failed for attempt %s', attempt.pk)
+        attempt.status = 'failed'
+        attempt.save(update_fields=['status', 'updated_at'])
+        return JsonResponse({'success': False, 'error': 'Online payment could not be started. Please try again.'}, status=503)
+
+
+@require_POST
+@login_required(login_url='products:login')
+def wallet_topup_initialize(request):
+    payload = _request_payload(request)
+    if payload is None or not request.user.email:
+        return JsonResponse({'success': False, 'error': 'A valid request and account email are required.'}, status=400)
+    try:
+        amount = Decimal(str(payload.get('amount', ''))).quantize(Decimal('0.01'))
+    except (InvalidOperation, ValueError, TypeError):
+        return JsonResponse({'success': False, 'error': 'Enter a valid top-up amount.'}, status=400)
+    if not amount.is_finite() or amount <= 0 or amount > Decimal('100000000.00'):
+        return JsonResponse({'success': False, 'error': 'Enter a top-up amount greater than zero.'}, status=400)
+
+    attempt = PaymentAttempt.objects.create(
+        user=request.user,
+        kind='wallet_topup',
+        email=request.user.email.strip().lower(),
+        amount=amount,
+        currency='NGN',
+        expires_at=timezone.now() + timedelta(hours=24),
+        cart_snapshot={'purpose': 'wallet_topup'},
+    )
+    try:
+        authorization_url = _paystack_initialize(request, attempt)
+        attempt.status = 'initialized'
+        attempt.save(update_fields=['status', 'updated_at'])
+        return JsonResponse({'success': True, 'authorization_url': authorization_url})
+    except Exception:
+        logger.exception('Paystack wallet initialization failed for attempt %s', attempt.pk)
+        attempt.status = 'failed'
+        attempt.save(update_fields=['status', 'updated_at'])
+        return JsonResponse({'success': False, 'error': 'Wallet top-up could not be started. Please try again.'}, status=503)
+
+
+def _gateway_transaction(reference, *, timeout=15):
+    if not settings.PAYSTACK_SECRET_KEY:
+        raise PurchaseValidationError('Payment verification is not configured.')
+    import requests
+    response = requests.get(
+        f'https://api.paystack.co/transaction/verify/{reference}',
+        headers={'Authorization': f'Bearer {settings.PAYSTACK_SECRET_KEY}', 'Content-Type': 'application/json'},
+        timeout=timeout,
+    )
+    response.raise_for_status()
+    result = response.json()
+    if not isinstance(result, dict) or not result.get('status') or not isinstance(result.get('data'), dict):
+        return None
+    return result['data']
+
+
+def _gateway_matches_attempt(data, attempt):
+    if not isinstance(data, dict) or data.get('status') != 'success':
+        return False
+    customer = data.get('customer') or {}
+    try:
+        paid_kobo = int(data.get('amount'))
+        expected_kobo = int(attempt.amount * 100)
+    except (TypeError, ValueError, OverflowError):
+        return False
+    return (
+        data.get('reference') == attempt.reference
+        and str(data.get('currency', '')).upper() == attempt.currency
+        and paid_kobo == expected_kobo
+        and str(customer.get('email', '')).strip().lower() == attempt.email
+    )
+
+
+def _attempt_expired(attempt, now=None):
+    now = now or timezone.now()
+    expires_at = attempt.expires_at or (attempt.created_at + timedelta(hours=24))
+    return expires_at <= now
+
+
+def _record_attempt_state(attempt_id, state, *, reconciled=False):
+    """Make lifecycle transitions under a row lock, preserving settled states."""
+    with transaction.atomic():
+        attempt = PaymentAttempt.objects.select_for_update().get(pk=attempt_id)
+        if attempt.status in {'paid', 'refund_required'}:
+            return attempt.status
+        if attempt.status == 'expired' and state == 'failed':
+            state = 'expired'
+        attempt.status = state
+        fields = ['status', 'updated_at']
+        if reconciled:
+            attempt.last_reconciled_at = timezone.now()
+            attempt.reconciliation_attempts += 1
+            fields.extend(['last_reconciled_at', 'reconciliation_attempts'])
+        attempt.save(update_fields=fields)
+        return attempt.status
+
+
+def _process_verified_attempt(attempt_id, gateway_data):
+    """Process only a directly verified transaction against its stored intent."""
+    attempt = PaymentAttempt.objects.get(pk=attempt_id)
+    if attempt.status == 'paid':
+        obj = (Order.objects.filter(payment_attempt=attempt).first()
+               if attempt.kind == 'checkout'
+               else WalletTransaction.objects.filter(payment_attempt=attempt).first())
+        return 'paid', obj, False
+    if attempt.status == 'refund_required':
+        return 'refund_required', None, False
+
+    gateway_status = gateway_data.get('status') if isinstance(gateway_data, dict) else None
+    expired = _attempt_expired(attempt)
+    if gateway_status in {'failed', 'abandoned'}:
+        state = 'expired' if expired else 'failed'
+        return _record_attempt_state(attempt.pk, state, reconciled=True), None, False
+    if gateway_status != 'success':
+        state = 'expired' if expired else attempt.status
+        _record_attempt_state(attempt.pk, state, reconciled=True)
+        return 'pending', None, False
+    if not _gateway_matches_attempt(gateway_data, attempt):
+        return _record_attempt_state(attempt.pk, 'reconciliation_required', reconciled=True), None, False
+    if expired or attempt.status == 'expired':
+        return _record_attempt_state(attempt.pk, 'refund_required', reconciled=True), None, False
+    if attempt.kind not in {'checkout', 'wallet_topup'}:
+        return _record_attempt_state(attempt.pk, 'reconciliation_required', reconciled=True), None, False
+
+    if attempt.kind == 'checkout':
+        order, created = _retry_sqlite_lock(lambda: _complete_checkout_attempt(attempt.pk))
+        current = PaymentAttempt.objects.get(pk=attempt.pk)
+        return current.status, order, created
+
+    credited = _retry_sqlite_lock(lambda: _credit_wallet_attempt(attempt.pk))
+    current = PaymentAttempt.objects.get(pk=attempt.pk)
+    txn = WalletTransaction.objects.filter(payment_attempt=attempt).first()
+    return current.status, txn, credited
+
+
+def _purchase_from_attempt(attempt):
+    snapshot = attempt.cart_snapshot
+    address = attempt.shipping_address
+    if not isinstance(snapshot, dict) or not address or address.user_id != attempt.user_id:
+        raise PurchaseValidationError('The saved payment details are no longer valid.')
+    try:
+        subtotal = Decimal(str(snapshot['subtotal'])).quantize(Decimal('0.01'))
+        discount = Decimal(str(snapshot['discount'])).quantize(Decimal('0.01'))
+        insurance_cost = Decimal(str(snapshot['insurance_cost'])).quantize(Decimal('0.01'))
+        amount = Decimal(str(snapshot['amount'])).quantize(Decimal('0.01'))
+        lines = snapshot['items']
+        computed_subtotal = Decimal('0.00')
+        if not isinstance(lines, list) or not lines:
+            raise ValueError('Missing item snapshot')
+        for line in lines:
+            product_id = int(line['product_id'])
+            quantity = int(line['quantity'])
+            unit_price = Decimal(str(line['unit_price'])).quantize(Decimal('0.01'))
+            if product_id <= 0 or quantity <= 0 or unit_price < 0:
+                raise ValueError('Invalid item snapshot')
+            line['product_id'] = product_id
+            line['quantity'] = quantity
+            line['unit_price'] = str(unit_price)
+            computed_subtotal += unit_price * quantity
+        if computed_subtotal != subtotal or discount < 0 or discount > subtotal:
+            raise ValueError('Invalid saved totals')
+        if subtotal - discount + insurance_cost != amount or amount != attempt.amount or attempt.currency != 'NGN':
+            raise ValueError('Saved payment amount mismatch')
+    except (KeyError, TypeError, ValueError, InvalidOperation):
+        raise PurchaseValidationError('The saved payment details are invalid.')
+    return {
+        'items': lines,
+        'subtotal': str(subtotal),
+        'discount': str(discount),
+        'amount': amount,
+        'insurance_opted': attempt.insurance_opted,
+        'insurance_cost': str(insurance_cost),
+        'address': address,
+        'shipping_snapshot': attempt.shipping_snapshot,
+    }
+
+
+def _complete_checkout_attempt(attempt_id):
+    try:
+        with transaction.atomic():
+            attempt = PaymentAttempt.objects.select_for_update().get(pk=attempt_id)
+            if attempt.status == 'paid':
+                order = Order.objects.filter(payment_attempt=attempt).first()
+                if order:
+                    return order, False
+                attempt.status = 'refund_required'
+                attempt.save(update_fields=['status', 'updated_at'])
+                return None, False
+            if attempt.status == 'refund_required':
+                return None, False
+            if attempt.kind != 'checkout' or attempt.status not in {
+                'pending', 'initialized', 'failed', 'reconciliation_required',
+            }:
+                raise PurchaseValidationError('This payment attempt is not ready to process.')
+            if _attempt_expired(attempt):
+                attempt.status = 'refund_required'
+                attempt.save(update_fields=['status', 'updated_at'])
+                return None, False
+            try:
+                purchase = _purchase_from_attempt(attempt)
+            except PurchaseValidationError:
+                attempt.status = 'refund_required'
+                attempt.save(update_fields=['status', 'updated_at'])
+                return None, False
+            try:
+                with transaction.atomic():
+                    order = _create_order_from_purchase(
+                        attempt.user, purchase, paid=True, payment_attempt=attempt,
+                    )
+                    attempt.status = 'paid'
+                    attempt.save(update_fields=['status', 'updated_at'])
+            except PurchaseValidationError:
+                attempt.status = 'refund_required'
+                attempt.save(update_fields=['status', 'updated_at'])
+                return None, False
+            transaction.on_commit(lambda: send_order_confirmation_email(order))
+            return order, True
+    except IntegrityError:
+        order = Order.objects.filter(payment_attempt_id=attempt_id).first()
+        if order:
+            return order, False
+        raise
 
 
 @login_required(login_url='products:login')
 def paystack_verify(request):
-    reference = request.GET.get('reference')
-    if not reference:
-        messages.error(request, '❌ No payment reference found.')
+    reference = (request.GET.get('reference') or '').strip()
+    attempt = PaymentAttempt.objects.filter(reference=reference, user=request.user, kind='checkout').first()
+    if attempt is None:
+        messages.error(request, 'This payment reference is not linked to your account.')
         return redirect('products:checkout')
-
-    if Order.objects.filter(user=request.user, notes__contains=f'Paystack reference: {reference}').exists():
-        request.session['cart'] = {}
-        _sync_abandoned_cart(request, {})
-        messages.info(request, 'This payment has already been processed.')
-        return redirect('products:product-list')
-
-    if not settings.PAYSTACK_SECRET_KEY:
-        messages.error(request, '❌ Online payment verification is not configured.')
-        return redirect('products:checkout')
-
+    if attempt.status == 'paid':
+        order = Order.objects.filter(payment_attempt=attempt).first()
+        if order:
+            return redirect('products:order-success', order_id=order.pk)
     try:
-        import requests
-        headers = {
-            'Authorization': f'Bearer {settings.PAYSTACK_SECRET_KEY}',
-            'Content-Type': 'application/json',
-        }
-
-        response = requests.get(
-            f'https://api.paystack.co/transaction/verify/{reference}',
-            headers=headers,
-            timeout=15,
-        )
-        result = response.json()
-
-        if result.get('status') and result.get('data', {}).get('status') == 'success':
-            amount = result['data']['amount'] / 100
-            metadata = result['data'].get('metadata', {}) or {}
-            insurance_opted = False
-            insurance_cost = 0.0
-
-            if isinstance(metadata, dict):
-                custom_fields = metadata.get('custom_fields', [])
-                if isinstance(custom_fields, list):
-                    custom_field_values = {
-                        field.get('variable_name'): field.get('value')
-                        for field in custom_fields
-                        if isinstance(field, dict) and field.get('variable_name')
-                    }
-                    metadata = {**custom_field_values, **metadata}
-                insurance_opted = str(metadata.get('insurance_opted', False)).lower() in {'true', '1', 'yes'}
-
-            shipping_address_id = metadata.get('shipping_address_id') if isinstance(metadata, dict) else None
-            shipping_address = UserAddress.objects.filter(
-                id=shipping_address_id,
-                user=request.user,
-            ).first()
-            if not shipping_address:
-                messages.error(request, '❌ Please choose a valid delivery address before payment.')
-                return redirect('products:checkout')
-
-            cart = request.session.get('cart', {})
-            _, cart_total = _get_cart_products(request, cart)
-            _, coupon_discount = _get_coupon_values(request, cart_total)
-            total_after_coupon = max(cart_total - coupon_discount, 0)
-            insurance_cost = _calculate_insurance_cost(total_after_coupon, insurance_opted)
-            expected_amount = round(total_after_coupon + insurance_cost, 2)
-            if round(amount, 2) != expected_amount:
-                messages.error(request, '❌ Payment amount does not match the order total.')
-                return redirect('products:checkout')
-
-            _create_paid_order_from_cart(
-                request,
-                amount,
-                insurance_opted=insurance_opted,
-                insurance_cost=insurance_cost,
-                reference=reference,
-                shipping_address_id=shipping_address_id,
-            )
-
-            request.session['cart'] = {}
-            _sync_abandoned_cart(request, {})
-
-            messages.success(request, f'✅ Payment successful! Amount: ₦{amount:,.2f}. Order confirmation sent to {request.user.email}')
-            return redirect('products:product-list')
-        else:
-            error_msg = result.get('data', {}).get('gateway_response', 'Payment verification failed')
-            messages.error(request, f'❌ Payment verification failed: {error_msg}')
-            return redirect('products:checkout')
-
-    except Exception as e:
-        messages.error(request, f'❌ Payment error: {str(e)}')
+        data = _gateway_transaction(reference)
+        state, order, created = _process_verified_attempt(attempt.pk, data)
+    except Exception:
+        logger.exception('Paystack verification or checkout processing failed for attempt %s', attempt.pk)
+        messages.error(request, 'Payment verification is temporarily unavailable or requires support review.')
         return redirect('products:checkout')
+    if state == 'paid' and order:
+        request.session['cart'] = {}
+        request.session.pop('checkout_idempotency_key', None)
+        _sync_abandoned_cart(request, {})
+        if created:
+            messages.success(request, f'Payment successful. Order #{order.pk} is confirmed.')
+        return redirect('products:order-success', order_id=order.pk)
+    if state == 'refund_required':
+        messages.error(request, 'Payment was received after its payment window or could not be fulfilled. Please contact support for a refund.')
+    elif state == 'reconciliation_required':
+        messages.error(request, 'Payment details require support review. Please do not pay again yet.')
+    elif state in {'failed', 'expired'}:
+        messages.error(request, 'Payment was not completed. You can start checkout again.')
+    else:
+        messages.error(request, 'Payment is not yet confirmed. Please try again shortly.')
+    return redirect('products:checkout')
 
 
+@login_required(login_url='products:login')
 def paystack_callback(request):
-    return paystack_verify(request)
+    """Dispatch returns using the persisted attempt kind, never client input."""
+    reference = (request.GET.get('reference') or '').strip()
+    attempt = PaymentAttempt.objects.filter(reference=reference, user=request.user).first()
+    if attempt is None:
+        messages.error(request, 'This payment reference is not linked to your account.')
+        return redirect('products:checkout')
+    if attempt.kind == 'wallet_topup':
+        return wallet_topup_verify(request)
+    if attempt.kind == 'checkout':
+        return paystack_verify(request)
+    messages.error(request, 'This payment type cannot be processed.')
+    return redirect('products:checkout')
+
+
+@csrf_exempt
+@require_POST
+def paystack_webhook(request):
+    """Accept signed Paystack events, then independently verify their reference."""
+    secret = getattr(settings, 'PAYSTACK_SECRET_KEY', '')
+    if not secret:
+        return JsonResponse({'success': False, 'error': 'Webhook is not configured.'}, status=503)
+    try:
+        if int(request.META.get('CONTENT_LENGTH') or 0) > 65536:
+            return JsonResponse({'success': False, 'error': 'Payload too large.'}, status=413)
+    except ValueError:
+        return JsonResponse({'success': False, 'error': 'Invalid content length.'}, status=400)
+    raw_body = request.body
+    signature = request.headers.get('x-paystack-signature', '')
+    expected = hmac.new(secret.encode('utf-8'), raw_body, hashlib.sha512).hexdigest()
+    if len(raw_body) > 65536:
+        return JsonResponse({'success': False, 'error': 'Payload too large.'}, status=413)
+    if len(signature) != 128 or not hmac.compare_digest(signature, expected):
+        return JsonResponse({'success': False, 'error': 'Invalid signature.'}, status=401)
+    try:
+        event = json.loads(raw_body.decode('utf-8'))
+    except (UnicodeDecodeError, ValueError):
+        return JsonResponse({'success': False, 'error': 'Invalid JSON.'}, status=400)
+    if not isinstance(event, dict) or event.get('event') != 'charge.success':
+        return JsonResponse({'success': True, 'ignored': True})
+    event_data = event.get('data')
+    reference = event_data.get('reference') if isinstance(event_data, dict) else None
+    if not isinstance(reference, str) or not reference or len(reference) > 80:
+        return JsonResponse({'success': True, 'ignored': True})
+    attempt = PaymentAttempt.objects.filter(reference=reference).first()
+    if attempt is None or attempt.status in {'paid', 'refund_required'}:
+        return JsonResponse({'success': True, 'ignored': attempt is None})
+    try:
+        verified_data = _gateway_transaction(attempt.reference)
+        state, _, _ = _process_verified_attempt(attempt.pk, verified_data)
+    except Exception:
+        logger.exception('Paystack webhook processing failed for attempt %s', attempt.pk)
+        return JsonResponse({'success': False, 'error': 'Retry processing this event.'}, status=503)
+    if state == 'pending':
+        return JsonResponse({'success': False, 'error': 'Gateway has not confirmed this payment.'}, status=503)
+    return JsonResponse({'success': True, 'state': state})
+
+
+def reconcile_payment_attempts(*, limit=8, now=None):
+    """Verify a bounded batch of expired or unresolved attempts through Paystack."""
+    now = now or timezone.now()
+    cutoff = now - timedelta(hours=24)
+    retry_cutoff = now - timedelta(hours=23)
+    due_open = Q(status__in=['pending', 'initialized', 'failed']) & (
+        Q(expires_at__lte=now) | Q(expires_at__isnull=True, created_at__lte=cutoff)
+    )
+    due_review = Q(status__in=['expired', 'reconciliation_required']) & (
+        Q(last_reconciled_at__isnull=True) | Q(last_reconciled_at__lte=retry_cutoff)
+    )
+    attempts = list(
+        PaymentAttempt.objects.filter(due_open | due_review)
+        .order_by('expires_at', 'created_at', 'pk')[:limit]
+    )
+    result = {
+        'checked': 0, 'processed': 0, 'expired': 0,
+        'refund_required': 0, 'reconciliation_required': 0, 'retry_later': 0,
+    }
+    for attempt in attempts:
+        result['checked'] += 1
+        try:
+            if _attempt_expired(attempt, now) and attempt.status in {'pending', 'initialized', 'failed'}:
+                _record_attempt_state(attempt.pk, 'expired')
+            data = _gateway_transaction(attempt.reference, timeout=5)
+            state, _, _ = _process_verified_attempt(attempt.pk, data)
+        except Exception:
+            logger.exception('Payment reconciliation failed for attempt %s', attempt.pk)
+            state = _record_attempt_state(attempt.pk, 'reconciliation_required', reconciled=True)
+            if state == 'reconciliation_required':
+                result['reconciliation_required'] += 1
+            else:
+                result['retry_later'] += 1
+            continue
+        if state == 'paid':
+            result['processed'] += 1
+        elif state == 'expired':
+            result['expired'] += 1
+        elif state == 'refund_required':
+            result['refund_required'] += 1
+        elif state == 'reconciliation_required':
+            result['reconciliation_required'] += 1
+        else:
+            result['retry_later'] += 1
+    return result
+
+
+@csrf_exempt
+@require_http_methods(['GET', 'POST'])
+def cron_reconcile_payments(request):
+    """Vercel Cron entry point; also safe for an authenticated external scheduler."""
+    secret = getattr(settings, 'CRON_SECRET', '')
+    if not secret:
+        return JsonResponse({'error': 'CRON_SECRET is not configured'}, status=503)
+    given = request.headers.get('Authorization', '')
+    if not hmac.compare_digest(given.encode(), f'Bearer {secret}'.encode()):
+        return JsonResponse({'error': 'unauthorized'}, status=401)
+    return JsonResponse(reconcile_payment_attempts())
+
+
+def _credit_wallet_attempt(attempt_id):
+    try:
+        with transaction.atomic():
+            attempt = PaymentAttempt.objects.select_for_update().get(pk=attempt_id)
+            if attempt.status == 'paid':
+                return False
+            if attempt.kind != 'wallet_topup' or attempt.status not in {
+                'pending', 'initialized', 'failed', 'reconciliation_required',
+            }:
+                raise PurchaseValidationError('This wallet payment is not ready to process.')
+            if _attempt_expired(attempt):
+                attempt.status = 'refund_required'
+                attempt.save(update_fields=['status', 'updated_at'])
+                return False
+            wallet, _ = Wallet.objects.get_or_create(user=attempt.user)
+            wallet = Wallet.objects.select_for_update().get(pk=wallet.pk)
+            WalletTransaction.objects.create(
+                wallet=wallet,
+                payment_attempt=attempt,
+                transaction_type='top_up',
+                amount=float(attempt.amount),
+                reference=attempt.reference,
+                description='Wallet top-up via Paystack',
+            )
+            wallet.deposit(float(attempt.amount))
+            attempt.status = 'paid'
+            attempt.save(update_fields=['status', 'updated_at'])
+            return True
+    except IntegrityError:
+        if WalletTransaction.objects.filter(payment_attempt_id=attempt_id).exists():
+            return False
+        raise
+
+
+@login_required(login_url='products:login')
+def wallet_topup_verify(request):
+    reference = (request.GET.get('reference') or '').strip()
+    attempt = PaymentAttempt.objects.filter(
+        reference=reference, user=request.user, kind='wallet_topup',
+    ).first()
+    if attempt is None:
+        messages.error(request, 'This wallet payment is not linked to your account.')
+        return redirect('products:wallet')
+    if attempt.status == 'paid':
+        messages.info(request, 'This wallet top-up has already been processed.')
+        return redirect('products:wallet')
+    try:
+        data = _gateway_transaction(reference)
+        state, txn, credited = _process_verified_attempt(attempt.pk, data)
+    except Exception:
+        logger.exception('Paystack wallet verification or processing failed for attempt %s', attempt.pk)
+        messages.error(request, 'Payment verification is temporarily unavailable. Please try again shortly.')
+        return redirect('products:wallet')
+    if state == 'refund_required':
+        messages.error(request, 'Payment was received after its payment window. Please contact support for a refund.')
+    elif state == 'reconciliation_required':
+        messages.error(request, 'Payment details require support review. Please do not retry yet.')
+    elif state == 'paid':
+        messages.success(request, 'Wallet topped up successfully.' if credited else 'This wallet top-up has already been processed.')
+    elif state in {'failed', 'expired'}:
+        messages.error(request, 'Wallet payment was not completed. Please start a new top-up.')
+    else:
+        messages.info(request, 'Payment is not yet confirmed. Please try again shortly.')
+    return redirect('products:wallet')
 
 
 SHOP_PAGE_SIZE = 24
@@ -976,12 +1509,18 @@ def _get_cart_products(request, cart):
             invalid_item_ids.append(product_id)
             continue
 
-        if isinstance(item_data, dict):
-            quantity = item_data.get('quantity', 1)
-            price = item_data.get('price', product.sale_price if product.has_active_sale else product.price)
-        else:
-            quantity = int(item_data or 1)
-            price = product.sale_price if product.has_active_sale else product.price
+        try:
+            quantity = int(item_data.get('quantity', 1) if isinstance(item_data, dict) else (item_data or 1))
+        except (TypeError, ValueError, AttributeError):
+            invalid_item_ids.append(product_id)
+            continue
+        if quantity < 1 or quantity > 10000:
+            invalid_item_ids.append(product_id)
+            continue
+
+        # Prices saved in older cart entries are display hints only. Current
+        # database prices are authoritative for checkout and coupon totals.
+        price = product.sale_price if product.has_active_sale else product.price
 
         product.quantity = quantity
         product.cart_price = price
@@ -1095,6 +1634,8 @@ def recalculate_cart(request):
 
 @cart_login_required
 def checkout(request):
+    if not request.session.get('checkout_idempotency_key'):
+        request.session['checkout_idempotency_key'] = uuid.uuid4().hex
     cart = request.session.get('cart', {})
     products, total = _get_cart_products(request, cart)
     coupon_code, coupon_discount = _get_coupon_values(request, total)
@@ -1141,6 +1682,7 @@ def checkout(request):
         'wallet_available': wallet_available,
         'addresses': addresses,
         'selected_address_id': selected_address_id,
+        'checkout_idempotency_key': request.session['checkout_idempotency_key'],
     }
 
     return render(request, 'checkout.html', context)
@@ -1313,171 +1855,104 @@ def product_autocomplete(request):
     })
 
 
+def _derive_checkout_order_key(request, payload, channel, session_key):
+    stable = {
+        'session_key': session_key,
+        'channel': channel,
+        'address_id': str(payload.get('shipping_address_id', '')),
+        'cart': request.session.get('cart', {}),
+        'coupon_code': request.session.get('coupon_code', ''),
+        'insurance_opted': str(payload.get('insurance_opted', '')).lower() in {'true', '1', 'yes'},
+    }
+    serialized = json.dumps(stable, sort_keys=True, separators=(',', ':'), default=str)
+    return hashlib.sha256(serialized.encode('utf-8')).hexdigest()
+
+
+def _place_internal_order(request, payload, channel, checkout_key):
+    with transaction.atomic():
+        existing = Order.objects.filter(user=request.user, idempotency_key=checkout_key).first()
+        if existing:
+            return existing, False
+        purchase = _capture_purchase(
+            request,
+            payload.get('shipping_address_id'),
+            str(payload.get('insurance_opted', '')).lower() in {'true', '1', 'yes'},
+            lock_products=True,
+        )
+        wallet = None
+        if channel == 'wallet':
+            wallet, _ = Wallet.objects.get_or_create(user=request.user)
+            wallet = Wallet.objects.select_for_update().get(pk=wallet.pk)
+            if purchase['amount'] <= 0:
+                raise PurchaseValidationError('This order total cannot be paid with Wallet.')
+            try:
+                wallet.withdraw(float(purchase['amount']))
+            except ValueError as exc:
+                raise PurchaseValidationError(str(exc)) from exc
+
+        order = _create_order_from_purchase(
+            request.user,
+            purchase,
+            paid=(channel == 'wallet'),
+            idempotency_key=checkout_key,
+        )
+        if channel == 'wallet':
+            WalletTransaction.objects.create(
+                wallet=wallet,
+                transaction_type='spend',
+                amount=float(purchase['amount']),
+                reference=f'WALLET-SPEND-{uuid.uuid4().hex}',
+                description=f'Wallet payment for order #{order.pk}',
+            )
+        transaction.on_commit(lambda: send_order_confirmation_email(order))
+        return order, True
+
+
 @cart_login_required
 def confirm_payment(request):
-    if request.method == 'POST':
-        if not request.user.is_authenticated:
-            if request.content_type != 'application/json':
-                request.session['cart'] = {}
-                _sync_abandoned_cart(request, {})
-                return redirect('products:product-list')
-            messages.info(request, 'Please log in to complete payment.')
-            return redirect(f"{reverse('products:login')}?next={request.get_full_path()}")
+    if request.method != 'POST':
+        return redirect('products:checkout')
+    payload = _request_payload(request) if request.content_type == 'application/json' else None
+    if payload is None:
+        return JsonResponse({'success': False, 'error': 'Invalid checkout request.'}, status=400)
 
-        if request.content_type == 'application/json':
-            try:
-                payload = json.loads(request.body.decode('utf-8') or '{}')
-            except ValueError:
-                payload = {}
+    channel = payload.get('payment_channel')
+    if channel not in {'wallet', 'cod'}:
+        return JsonResponse({'success': False, 'error': 'Choose Wallet or Cash on Delivery.'}, status=400)
 
-            payment_channel = payload.get('payment_channel', 'card')
-            if payment_channel == 'wallet':
-                insurance_opted = str(payload.get('insurance_opted', 'false')).lower() in {'true', '1', 'yes'}
-                try:
-                    insurance_cost = float(payload.get('insurance_cost', 0) or 0)
-                except (TypeError, ValueError):
-                    insurance_cost = 0.0
-                shipping_address = UserAddress.objects.filter(
-                    id=payload.get('shipping_address_id'),
-                    user=request.user,
-                ).first()
+    checkout_key = request.session.get('checkout_idempotency_key')
+    submitted_key = payload.get('checkout_key')
+    if not checkout_key or not isinstance(submitted_key, str) or submitted_key != checkout_key:
+        return JsonResponse({'success': False, 'error': 'Checkout expired. Refresh the page and try again.'}, status=409)
+    order_idempotency_key = _derive_checkout_order_key(request, payload, channel, checkout_key)
 
-                cart = request.session.get('cart', {})
-                products, cart_total = _get_cart_products(request, cart)
-                _, coupon_discount = _get_coupon_values(request, cart_total)
-                total_after_coupon = max(cart_total - coupon_discount, 0)
-                insurance_cost = _calculate_insurance_cost(total_after_coupon, insurance_opted)
-                total_amount = round(total_after_coupon + insurance_cost, 2)
+    try:
+        order, created = _retry_sqlite_lock(
+            lambda: _place_internal_order(request, payload, channel, order_idempotency_key)
+        )
+    except PurchaseValidationError as exc:
+        return JsonResponse({'success': False, 'error': str(exc)}, status=400)
+    except IntegrityError:
+        order = Order.objects.filter(user=request.user, idempotency_key=order_idempotency_key).first()
+        if order is None:
+            return JsonResponse({'success': False, 'error': 'Checkout could not be completed. Please retry.'}, status=409)
+        created = False
+    except DatabaseError:
+        logger.exception('Database error completing %s order for user %s', channel, request.user.pk)
+        return JsonResponse({'success': False, 'error': 'Checkout is busy. Please retry safely.'}, status=503)
+    except Exception:
+        logger.exception('Unexpected error completing %s order for user %s', channel, request.user.pk)
+        return JsonResponse({'success': False, 'error': 'Checkout could not be completed. Please retry safely.'}, status=500)
 
-                if not shipping_address:
-                    return JsonResponse({'success': False, 'error': 'Please choose a valid delivery address.'}, status=400)
-
-                wallet, _ = Wallet.objects.get_or_create(user=request.user)
-                if wallet.balance < total_amount:
-                    return JsonResponse({'success': False, 'error': 'Insufficient wallet balance. Please top up or choose another payment method.'}, status=400)
-
-                try:
-                    wallet.withdraw(total_amount)
-                    WalletTransaction.objects.create(
-                        wallet=wallet,
-                        transaction_type='spend',
-                        amount=total_amount,
-                        reference=f'WALLET-SPEND-{int(timezone.now().timestamp())}',
-                        description='Wallet payment for order'
-                    )
-                except Exception as e:
-                    return JsonResponse({'success': False, 'error': str(e)}, status=400)
-
-                order = Order.objects.create(
-                    user=request.user,
-                    shipping_address=shipping_address,
-                    subtotal=cart_total,
-                    discount=coupon_discount,
-                    insurance_opted=insurance_opted,
-                    insurance_cost=insurance_cost,
-                    is_paid=True,
-                    payment_status='paid',
-                    status='confirmed',
-                    escrow_status='held'
-                )
-
-                for product_id, item_data in cart.items():
-                    try:
-                        product = Product.objects.get(id=int(product_id))
-                        if isinstance(item_data, dict):
-                            quantity = int(item_data.get('quantity', 1))
-                            price = float(item_data.get('price', product.sale_price if product.has_active_sale else product.price))
-                        else:
-                            quantity = int(item_data or 1)
-                            price = product.sale_price if product.has_active_sale else product.price
-
-                        OrderItem.objects.create(
-                            order=order,
-                            product=product,
-                            quantity=quantity,
-                            price=price
-                        )
-                        update_stock(product, -quantity, reason='sale')
-                    except (Product.DoesNotExist, ValueError, TypeError):
-                        continue
-
-                request.session['cart'] = {}
-                _sync_abandoned_cart(request, {})
-                return JsonResponse({
-                    'success': True,
-                    'redirect': reverse('products:order-success', args=[order.id]),
-                    'order_id': order.id,
-                })
-
-            if payment_channel == 'cod':
-                insurance_opted = str(payload.get('insurance_opted', 'false')).lower() in {'true', '1', 'yes'}
-                try:
-                    insurance_cost = float(payload.get('insurance_cost', 0) or 0)
-                except (TypeError, ValueError):
-                    insurance_cost = 0.0
-                shipping_address = UserAddress.objects.filter(
-                    id=payload.get('shipping_address_id'),
-                    user=request.user,
-                ).first()
-
-                cart = request.session.get('cart', {})
-                products, cart_total = _get_cart_products(request, cart)
-                _, coupon_discount = _get_coupon_values(request, cart_total)
-                total_after_coupon = max(cart_total - coupon_discount, 0)
-                insurance_cost = _calculate_insurance_cost(total_after_coupon, insurance_opted)
-
-                if not shipping_address:
-                    return JsonResponse({'success': False, 'error': 'Please choose a valid delivery address.'}, status=400)
-
-                order = Order.objects.create(
-                    user=request.user,
-                    shipping_address=shipping_address,
-                    subtotal=cart_total,
-                    discount=coupon_discount,
-                    insurance_opted=insurance_opted,
-                    insurance_cost=insurance_cost,
-                    is_paid=False,
-                    payment_status='unpaid',
-                    status='pending',
-                    escrow_status='pending'
-                )
-
-                for product_id, item_data in cart.items():
-                    try:
-                        product = Product.objects.get(id=int(product_id))
-                        if isinstance(item_data, dict):
-                            quantity = int(item_data.get('quantity', 1))
-                            price = float(item_data.get('price', product.sale_price if product.has_active_sale else product.price))
-                        else:
-                            quantity = int(item_data or 1)
-                            price = product.sale_price if product.has_active_sale else product.price
-
-                        OrderItem.objects.create(
-                            order=order,
-                            product=product,
-                            quantity=quantity,
-                            price=price
-                        )
-                        update_stock(product, -quantity, reason='sale')
-                    except (Product.DoesNotExist, ValueError, TypeError):
-                        continue
-
-                request.session['cart'] = {}
-                _sync_abandoned_cart(request, {})
-                return JsonResponse({
-                    'success': True,
-                    'redirect': reverse('products:order-success', args=[order.id]),
-                    'order_id': order.id,
-                })
-
-            return JsonResponse({'success': False, 'error': 'Invalid payment channel for Cash on Delivery.'}, status=400)
-
-        messages.success(request, "✅ Payment confirmed! Thank you for shopping with RedCart.")
-        request.session['cart'] = {}
-        _sync_abandoned_cart(request, {})
-        return redirect('products:product-list')
-
-    return redirect('products:checkout')
+    request.session['cart'] = {}
+    request.session.pop('checkout_idempotency_key', None)
+    _sync_abandoned_cart(request, {})
+    return JsonResponse({
+        'success': True,
+        'redirect': reverse('products:order-success', args=[order.id]),
+        'order_id': order.id,
+        'created': created,
+    })
 
 
 @login_required(login_url='products:login')
@@ -2093,76 +2568,6 @@ def daily_reward_status(request):
 def claim_daily_reward_view(request):
     result = login_rewards.claim_daily_reward(request.user)
     return JsonResponse(result)
-
-
-@login_required(login_url='products:login')
-def wallet_topup_verify(request):
-    reference = request.GET.get('reference')
-    if not reference:
-        messages.error(request, '❌ No payment reference found.')
-        return redirect('products:wallet')
-
-    if WalletTransaction.objects.filter(wallet__user=request.user, reference=reference).exists():
-        messages.info(request, 'This wallet top-up has already been processed.')
-        return redirect('products:wallet')
-
-    if not settings.PAYSTACK_SECRET_KEY:
-        messages.error(request, '❌ Online payment verification is not configured.')
-        return redirect('products:wallet')
-
-    try:
-        import requests
-        headers = {
-            'Authorization': f'Bearer {settings.PAYSTACK_SECRET_KEY}',
-            'Content-Type': 'application/json',
-        }
-
-        response = requests.get(
-            f'https://api.paystack.co/transaction/verify/{reference}',
-            headers=headers,
-            timeout=15,
-        )
-        result = response.json()
-
-        if result.get('status') and result.get('data', {}).get('status') == 'success':
-            amount = result['data']['amount'] / 100
-            metadata = result['data'].get('metadata', {}) or {}
-            wallet_top_up = False
-            if isinstance(metadata, dict):
-                custom_fields = metadata.get('custom_fields', [])
-                custom_field_values = {}
-                if isinstance(custom_fields, list):
-                    custom_field_values = {
-                        field.get('variable_name'): field.get('value')
-                        for field in custom_fields
-                        if isinstance(field, dict) and field.get('variable_name')
-                    }
-                wallet_top_up = str(
-                    metadata.get('wallet_top_up', custom_field_values.get('wallet_top_up', 'false'))
-                ).lower() in {'true', '1', 'yes'}
-
-            if wallet_top_up:
-                wallet, _ = Wallet.objects.get_or_create(user=request.user)
-                wallet.deposit(amount)
-                WalletTransaction.objects.create(
-                    wallet=wallet,
-                    transaction_type='top_up',
-                    amount=amount,
-                    reference=reference,
-                    description='Wallet top-up via Paystack'
-                )
-                messages.success(request, f'✅ Wallet topped up with ₦{amount:,.2f}')
-                return redirect('products:wallet')
-
-            messages.error(request, '❌ Invalid wallet top-up transaction.')
-            return redirect('products:wallet')
-        else:
-            error_msg = result.get('data', {}).get('gateway_response', 'Payment verification failed')
-            messages.error(request, f'❌ Wallet top-up failed: {error_msg}')
-            return redirect('products:wallet')
-    except Exception as e:
-        messages.error(request, f'❌ Wallet top-up error: {str(e)}')
-        return redirect('products:wallet')
 
 
 def analytics_dashboard(request):

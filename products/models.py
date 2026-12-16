@@ -1,8 +1,16 @@
 from datetime import timedelta
+import uuid
 from django.db import models
+from django.db.models import F
 from django.contrib.auth.models import User
 from django.templatetags.static import static
 from django.utils import timezone
+
+
+def new_payment_reference():
+    return f'RC-{uuid.uuid4().hex}'
+
+
 class Product(models.Model):
     CATEGORY_CHOICES = [
     ('Electronics', 'Electronics'),
@@ -333,16 +341,24 @@ class Wallet(models.Model):
         return f"{self.user.username} Wallet - ₦{self.balance:.2f}"
 
     def deposit(self, amount):
-        self.balance = round(self.balance + float(amount), 2)
-        self.save()
+        amount = round(float(amount), 2)
+        if amount <= 0:
+            raise ValueError('Deposit amount must be greater than zero.')
+        Wallet.objects.filter(pk=self.pk).update(balance=F('balance') + amount, updated_at=timezone.now())
+        self.refresh_from_db(fields=['balance'])
         return self.balance
 
     def withdraw(self, amount):
-        amount = float(amount)
-        if self.balance < amount:
+        amount = round(float(amount), 2)
+        if amount <= 0:
+            raise ValueError('Withdrawal amount must be greater than zero.')
+        updated = Wallet.objects.filter(pk=self.pk, balance__gte=amount).update(
+            balance=F('balance') - amount, updated_at=timezone.now(),
+        )
+        if not updated:
+            self.refresh_from_db(fields=['balance'])
             raise ValueError('Insufficient wallet balance.')
-        self.balance = round(self.balance - amount, 2)
-        self.save()
+        self.refresh_from_db(fields=['balance'])
         return self.balance
 
 
@@ -355,6 +371,10 @@ class WalletTransaction(models.Model):
     ]
 
     wallet = models.ForeignKey(Wallet, on_delete=models.CASCADE, related_name='transactions')
+    payment_attempt = models.OneToOneField(
+        'PaymentAttempt', null=True, blank=True, on_delete=models.PROTECT,
+        related_name='wallet_transaction',
+    )
     transaction_type = models.CharField(max_length=20, choices=TRANSACTION_TYPES)
     amount = models.FloatField()
     reference = models.CharField(max_length=255, blank=True)
@@ -363,6 +383,62 @@ class WalletTransaction(models.Model):
 
     def __str__(self):
         return f"{self.wallet.user.username} {self.transaction_type} ₦{self.amount:.2f}"
+
+
+class PaymentAttempt(models.Model):
+    """Server-side payment intent, immutable once handed to Paystack."""
+    KIND_CHOICES = [
+        ('checkout', 'Checkout'),
+        ('wallet_topup', 'Wallet top-up'),
+    ]
+    STATUS_CHOICES = [
+        ('pending', 'Pending initialization'),
+        ('initialized', 'Initialized with Paystack'),
+        ('failed', 'Gateway reported failed or abandoned'),
+        ('expired', 'Payment window expired'),
+        ('reconciliation_required', 'Requires payment reconciliation'),
+        ('paid', 'Paid and processed'),
+        ('refund_required', 'Paid but requires manual refund'),
+    ]
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='payment_attempts')
+    reference = models.CharField(
+        max_length=80, unique=True,
+        default=new_payment_reference,
+    )
+    kind = models.CharField(max_length=20, choices=KIND_CHOICES)
+    status = models.CharField(max_length=24, choices=STATUS_CHOICES, default='pending', db_index=True)
+    email = models.EmailField()
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    currency = models.CharField(max_length=3, default='NGN')
+    cart_snapshot = models.JSONField(default=dict, blank=True)
+    shipping_address = models.ForeignKey(
+        UserAddress, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='payment_attempts',
+    )
+    shipping_snapshot = models.JSONField(default=dict, blank=True)
+    insurance_opted = models.BooleanField(default=False)
+    coupon_code = models.CharField(max_length=50, blank=True)
+    expires_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    last_reconciled_at = models.DateTimeField(null=True, blank=True)
+    reconciliation_attempts = models.PositiveSmallIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f'{self.kind} {self.reference} ({self.status})'
+
+
+class FirebaseIdentity(models.Model):
+    """A Firebase UID may be linked to exactly one local account."""
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='firebase_identity')
+    firebase_uid = models.CharField(max_length=128, unique=True)
+    email = models.EmailField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f'Firebase identity for user {self.user_id}'
 
 
 class LoginRewardStreak(models.Model):
@@ -395,9 +471,15 @@ class Order(models.Model):
     ]
     
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='orders')
+    payment_attempt = models.OneToOneField(
+        PaymentAttempt, null=True, blank=True, on_delete=models.PROTECT,
+        related_name='order',
+    )
+    idempotency_key = models.CharField(max_length=64, null=True, blank=True)
     
     # Address Info
     shipping_address = models.ForeignKey(UserAddress, on_delete=models.SET_NULL, null=True, related_name='orders')
+    shipping_address_snapshot = models.JSONField(default=dict, blank=True)
     
     # Order Status
     status = models.CharField(max_length=20, choices=ORDER_STATUS_CHOICES, default='pending')
@@ -438,6 +520,15 @@ class Order(models.Model):
     notes = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['user', 'idempotency_key'],
+                condition=models.Q(idempotency_key__isnull=False),
+                name='unique_user_order_idempotency_key',
+            ),
+        ]
 
     def __str__(self):
         return f"Order #{self.id} - {self.user.username}"

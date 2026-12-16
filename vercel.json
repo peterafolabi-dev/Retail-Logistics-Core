@@ -1,5 +1,6 @@
 {
   "crons": [
-    { "path": "/products/cron/daily-newsletter/", "schedule": "30 6 * * *" }
+    { "path": "/products/cron/daily-newsletter/", "schedule": "30 6 * * *" },
+    { "path": "/products/cron/reconcile-payments/", "schedule": "0 7 * * *" }
   ]
 }

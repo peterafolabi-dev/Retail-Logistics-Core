@@ -50,7 +50,7 @@
           <label class="form-label fw-semibold" for="customer-email">Email address</label>
           <input type="email" id="customer-email" class="form-control rounded-pill px-4"
             value="{{ request.user.email }}"
-            placeholder="your@email.com" required>
+            placeholder="your@email.com" required readonly>
         </div>
 
         <!-- Customer Name -->
@@ -975,7 +975,6 @@
 </style>
 
 <!-- Paystack Script -->
-<script src="https://js.paystack.co/v1/inline.js" defer></script>
 <script>
   // ---- Global-scope helpers (must be reachable by inline onclick="applyCoupon()") ----
   function getCookie(name) {
@@ -1274,7 +1273,8 @@
           },
           body: JSON.stringify({
             payment_channel: selectedChannel,
-              shipping_address_id: document.getElementById('shipping-address')?.value || '',
+            shipping_address_id: document.getElementById('shipping-address')?.value || '',
+            checkout_key: '{{ checkout_idempotency_key|escapejs }}',
             insurance_opted: insuranceCheckbox && insuranceCheckbox.checked ? 'true' : 'false',
             insurance_cost: insuranceCheckbox && insuranceCheckbox.checked ? insuranceCost.toFixed(2) : '0',
           }),
@@ -1318,69 +1318,35 @@
         return;
       }
 
-      // Select channels based on chosen method to limit Paystack options
-      let paystackChannels = ['card', 'bank', 'ussd'];
-      if (selectedChannel === 'card') paystackChannels = ['card'];
-      else if (selectedChannel === 'bank') paystackChannels = ['bank'];
-      else if (selectedChannel === 'ussd') paystackChannels = ['ussd'];
-
-      if (typeof window.PaystackPop === 'undefined' || !window.PaystackPop.setup) {
-        const errorText = 'Paystack could not be loaded. Please refresh the page and try again.';
-        if (window.showToast) {
-          window.showToast(errorText, 'error');
-        } else {
-          alert(errorText);
-        }
+      const csrfToken = getCookie('csrftoken');
+      if (!csrfToken) {
+        window.showToast ? window.showToast('Please refresh checkout and try again.', 'error') : alert('Please refresh checkout and try again.');
         return;
       }
-
-      const paystackKey = '{{ paystack_public_key|default:""|escapejs }}';
-      if (!paystackKey) {
-        const errorText = 'Online payments are temporarily unavailable. Please choose Cash on Delivery or try again later.';
-        if (window.showToast) {
-          window.showToast(errorText, 'error');
-        } else {
-          alert(errorText);
-        }
-        return;
-      }
-      const callbackUrl = '{{ paystack_callback_url|escapejs }}';
-      console.log('Checkout: initializing Paystack with selected channel', {
-        selectedChannel,
-        paystackChannels,
-        amountKobo,
-        paystackKey: paystackKey ? 'present' : 'missing'
-      });
-      const handler = window.PaystackPop.setup({
-        key: paystackKey,
-        email: email,
-        amount: amountKobo,
-        currency: 'NGN',
-        ref: reference,
-        channels: paystackChannels,
-        metadata: {
-          custom_fields: [
-            { display_name: 'Customer Name', variable_name: 'customer_name', value: name },
-            { display_name: 'Payment Channel', variable_name: 'payment_channel', value: selectedChannel },
-            { display_name: 'Insurance Opted', variable_name: 'insurance_opted', value: insuranceCheckbox && insuranceCheckbox.checked ? 'true' : 'false' },
-            { display_name: 'Insurance Cost', variable_name: 'insurance_cost', value: insuranceCheckbox && insuranceCheckbox.checked ? insuranceCost.toFixed(2) : '0' },
-            { display_name: 'Shipping Address', variable_name: 'shipping_address_id', value: document.getElementById('shipping-address')?.value || '' },
-          ]
+      paystackBtn.disabled = true;
+      fetch("{% url 'products:paystack-initialize' %}", {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRFToken': csrfToken,
         },
-        callback: function(response) {
-          const redirectUrl = callbackUrl + (callbackUrl.includes('?') ? '&' : '?') + 'reference=' + encodeURIComponent(response.reference);
-          window.location.href = redirectUrl;
-        },
-        onClose: function() {
-          console.log('Payment window closed.');
-          if (window.showToast) {
-            window.showToast('Payment was cancelled. You can try again.', 'info');
+        body: JSON.stringify({
+          payment_channel: selectedChannel,
+          shipping_address_id: shippingAddress?.value || '',
+          insurance_opted: !!(insuranceCheckbox && insuranceCheckbox.checked),
+        }),
+      })
+        .then(async (response) => {
+          const data = await response.json();
+          if (!response.ok || !data.success || !data.authorization_url) {
+            throw new Error(data.error || 'Online payment could not be started.');
           }
-        }
-      });
-
-      console.log('Checkout: opening Paystack iframe');
-      handler.openIframe();
+          window.location.assign(data.authorization_url);
+        })
+        .catch((error) => {
+          window.showToast ? window.showToast(error.message, 'error') : alert(error.message);
+          paystackBtn.disabled = false;
+        });
     };
 
     paystackBtn.addEventListener('click', handleCheckout);

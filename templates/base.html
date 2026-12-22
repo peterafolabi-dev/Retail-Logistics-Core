@@ -713,6 +713,26 @@
         .ai-chat-messages { max-height: 260px; }
       }
 
+      /* Chat widget: keep it inside the screen and stop the words scattering */
+      .ai-chat-messages { max-width: 100%; white-space: normal; padding: 12px; }
+      .ai-chat-message.assistant .message-bubble { white-space: normal; }
+      .ai-chat-message.assistant .message-bubble p, .ai-chat-message.assistant .message-bubble ul, .ai-chat-message.assistant .message-bubble ol { margin: 0 0 6px; padding-left: 1.1rem; }
+      .ai-chat-message.assistant .message-bubble p { padding-left: 0; }
+      .ai-chat-message .message-bubble { white-space: pre-wrap; max-width: 92%; text-align: left; }
+      .ai-chat-header { gap: 8px; }
+      .ai-chat-header span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1 1 auto; }
+      .ai-chat-footer input { min-width: 0; }
+      .ai-chat-footer button { flex-shrink: 0; }
+      @media (max-width: 768px) {
+        .ai-chat-widget, .ai-chat-widget.expanded { width: calc(100vw - 16px); max-width: calc(100vw - 16px); right: 8px; left: 8px; margin: 0 auto; }
+        .ai-chat-panel { max-height: 70vh; }
+        .ai-chat-messages { max-height: none; min-height: 120px; }
+        .ai-chat-header { padding: 8px 10px; }
+        .ai-chat-header-actions { gap: 4px; flex-shrink: 0; }
+        .ai-chat-header button { padding: 4px 6px !important; font-size: 0.8rem !important; }
+        .ai-chat-header span { font-size: 0.8rem; }
+      }
+
       /* ===== FORCE CART TEXT VISIBILITY ===== */
       .cart-product-description { color: #111 !important; opacity: 1 !important; font-weight: 500 !important; }
       .sale-price-text, .regular-price-text, .cart-total-cell { color: #000 !important; opacity: 1 !important; font-weight: 800 !important; }

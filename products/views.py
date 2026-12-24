@@ -1,4 +1,7 @@
+import hashlib
+import hmac
 import logging
+import math
 
 from django.shortcuts import render, redirect, get_object_or_404
 from django.db.models import Q, F
@@ -25,6 +28,8 @@ from .utils import get_product_recommendations_ai, get_ai_chat_response, update_
 from . import fraud_detection
 from . import login_rewards
 from . import referrals
+from . import payments
+from .models import PendingPayment
 from django.conf import settings
 from decouple import config
 
@@ -34,7 +39,7 @@ from django.db.models import Count, Avg
 from django.core.cache import cache
 from .models import Notification, UserNotificationSettings, PushNotificationSubscription, SystemAlert, NotificationLog
 from functools import wraps
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.contrib.auth.views import redirect_to_login
 
@@ -195,108 +200,84 @@ def _calculate_insurance_cost(total_after_coupon, insurance_opted):
     return 0.0
 
 
-def _create_paid_order_from_cart(request, amount, insurance_opted=False, insurance_cost=0.0, reference=None, shipping_address_id=None):
-    cart = request.session.get('cart', {})
-    products, cart_total = _get_cart_products(request, cart)
-    _, coupon_discount = _get_coupon_values(request, cart_total)
-    total_after_coupon = max(cart_total - coupon_discount, 0)
-
-    insurance_cost = _calculate_insurance_cost(total_after_coupon, insurance_opted)
-
-    shipping_address = UserAddress.objects.filter(
-        id=shipping_address_id,
-        user=request.user,
-    ).first() if shipping_address_id else None
-
-    order = Order.objects.create(
-        user=request.user,
-        shipping_address=shipping_address,
-        subtotal=cart_total,
-        discount=coupon_discount,
-        insurance_opted=insurance_opted,
-        insurance_cost=insurance_cost,
-        is_paid=True,
-        payment_status='paid',
-        status='confirmed',
-        escrow_status='held',
+def _fetch_transaction(reference):
+    """Ask Paystack what really happened. Returns (data, error_message)."""
+    import requests
+    response = requests.get(
+        f'https://api.paystack.co/transaction/verify/{quote(reference, safe="")}',
+        headers={'Authorization': f'Bearer {settings.PAYSTACK_SECRET_KEY}'},
+        timeout=15,
     )
-    if reference:
-        order.notes = f'Paystack reference: {reference}'
-        order.save(update_fields=['notes'])
+    result = response.json()
+    data = result.get('data') or {}
+    if result.get('status') and data.get('status') == 'success':
+        return data, None
+    return None, data.get('gateway_response', 'Payment verification failed')
 
-    items_html = '<table style="width: 100%; border-collapse: collapse;"><tr style="background: #f5f5f5;"><th style="padding: 8px; text-align: left; border-bottom: 1px solid #ddd;">Product</th><th style="padding: 8px; text-align: center; border-bottom: 1px solid #ddd;">Qty</th><th style="padding: 8px; text-align: right; border-bottom: 1px solid #ddd;">Price</th></tr>'
 
-    for product_id, item_data in cart.items():
+@login_required(login_url='products:login')
+@require_POST
+def paystack_start(request):
+    """Record what is about to be paid, with the amount worked out on the server."""
+    try:
+        payload = json.loads(request.body or '{}')
+    except ValueError:
+        payload = None
+    if not isinstance(payload, dict):
+        return JsonResponse({'success': False, 'error': 'Invalid request.'}, status=400)
+
+    if payload.get('purpose') == 'wallet':
         try:
-            product = Product.objects.get(id=int(product_id))
-            if isinstance(item_data, dict):
-                quantity = int(item_data.get('quantity', 1))
-                price = float(item_data.get('price', product.sale_price if product.has_active_sale else product.price))
-            else:
-                quantity = int(item_data or 1)
-                price = float(product.sale_price if product.has_active_sale else product.price)
-
-            OrderItem.objects.create(
-                order=order,
-                product=product,
-                quantity=quantity,
-                price=price
-            )
-            update_stock(product, -quantity, reason='sale')
-            items_html += f'<tr><td style="padding: 8px; border-bottom: 1px solid #eee;">{product.name}</td><td style="padding: 8px; text-align: center; border-bottom: 1px solid #eee;">{quantity}</td><td style="padding: 8px; text-align: right; border-bottom: 1px solid #eee;">₦{price:,.2f}</td></tr>'
-        except (Product.DoesNotExist, ValueError, TypeError):
-            continue
-
-    items_html += '</table>'
-
-    # Send order confirmation email to customer
-    try:
-        send_mail(
-            subject=f'📦 Order Confirmation #{order.id}',
-            message=f'Hi {request.user.first_name or request.user.username},\n\nThank you for your purchase! Your order #{order.id} has been confirmed.\n\nAmount: ₦{amount:,.2f}\n\nWe will notify you when your items ship.\n\nBest regards,\nRedCart Team',
-            from_email=settings.DEFAULT_FROM_EMAIL,
-            recipient_list=[request.user.email],
-            html_message=f'''
-            <h2>📦 Order Confirmation</h2>
-            <p>Hi {request.user.first_name or request.user.username},</p>
-            <p>Thank you for your purchase! Your order has been confirmed.</p>
-            <p><strong>Order ID:</strong> #{order.id}</p>
-            <h3>Order Details:</h3>
-            {items_html}
-            <p style="margin-top: 15px;"><strong>Total Amount:</strong> ₦{amount:,.2f}</p>
-            <p>We will notify you when your items ship.</p>
-            <hr>
-            <p>If you have any questions, please reply to this email or visit our support page.</p>
-            <p>Best regards,<br><strong>RedCart Team</strong></p>
-            ''',
-            fail_silently=False,
+            amount = float(payload.get('amount'))
+        except (TypeError, ValueError):
+            amount = 0
+        if not math.isfinite(amount) or not 0 < amount <= 10_000_000:
+            return JsonResponse({'success': False, 'error': 'Please enter a valid amount.'}, status=400)
+        pending = payments.start_wallet_topup(request.user, amount)
+    else:
+        cart = request.session.get('cart', {})
+        products, cart_total = _get_cart_products(request, cart)
+        if not products:
+            return JsonResponse({'success': False, 'error': 'Your cart is empty.'}, status=400)
+        address_id = str(payload.get('shipping_address_id') or '')
+        address = None
+        if address_id.isdigit():
+            address = UserAddress.objects.filter(id=address_id, user=request.user).first()
+        if not address:
+            return JsonResponse({'success': False, 'error': 'Please choose a valid delivery address before payment.'}, status=400)
+        _, discount = _get_coupon_values(request, cart_total)
+        total = max(cart_total - discount, 0)
+        insurance_opted = str(payload.get('insurance_opted')).lower() == 'true'
+        insurance = _calculate_insurance_cost(total, insurance_opted)
+        if not request.session.session_key:
+            request.session.save()
+        pending = payments.start_order(
+            request.user, cart, products, total + insurance, discount, insurance,
+            address, request.session.session_key,
         )
-    except Exception as e:
-        print(f'Error sending order confirmation email: {str(e)}')
 
-    # Send order notification to admin
+    return JsonResponse({'success': True, 'reference': pending.reference, 'amount_kobo': pending.amount_kobo})
+
+
+@csrf_exempt
+@require_POST
+def paystack_webhook(request):
+    """Paystack calls this server to server, so it works even if the buyer's browser never returns."""
+    secret = settings.PAYSTACK_SECRET_KEY
+    signature = request.headers.get('x-paystack-signature', '')
+    expected = hmac.new(secret.encode(), request.body, hashlib.sha512).hexdigest() if secret else ''
+    if not secret or not hmac.compare_digest(expected.encode(), signature.encode()):
+        return HttpResponse(status=401)
+
     try:
-        send_mail(
-            subject=f'📦 New Order #{order.id} from {request.user.first_name or request.user.username}',
-            message=f'New order received:\n\nOrder ID: {order.id}\nCustomer: {request.user.first_name or request.user.username}\nEmail: {request.user.email}\nAmount: ₦{amount:,.2f}',
-            from_email=settings.DEFAULT_FROM_EMAIL,
-            recipient_list=[settings.DEFAULT_FROM_EMAIL],
-            html_message=f'''
-            <h2>📦 New Order Received</h2>
-            <p><strong>Order ID:</strong> #{order.id}</p>
-            <p><strong>Customer:</strong> {request.user.first_name or request.user.username}</p>
-            <p><strong>Email:</strong> {request.user.email}</p>
-            <p><strong>Amount:</strong> ₦{amount:,.2f}</p>
-            <h3>Items:</h3>
-            {items_html}
-            <p><a href="{settings.SITE_URL}/admin/products/order/{order.id}/change/">View in Admin</a></p>
-            ''',
-            fail_silently=False,
-        )
-    except Exception as e:
-        print(f'Error sending order admin notification: {str(e)}')
+        event = json.loads(request.body)
+        data = event.get('data') or {}
+    except (ValueError, AttributeError):
+        return HttpResponse(status=400)
 
-    return order
+    if event.get('event') == 'charge.success' and data.get('status') == 'success':
+        payments.settle(data.get('reference', ''), data)
+    return HttpResponse(status=200)
 
 
 @login_required(login_url='products:login')
@@ -306,88 +287,42 @@ def paystack_verify(request):
         messages.error(request, '❌ No payment reference found.')
         return redirect('products:checkout')
 
-    if Order.objects.filter(user=request.user, notes__contains=f'Paystack reference: {reference}').exists():
-        request.session['cart'] = {}
-        _sync_abandoned_cart(request, {})
+    pending = PendingPayment.objects.filter(reference=reference, user=request.user, purpose='order').first()
+    processed = (pending and pending.status == 'paid') or Order.objects.filter(
+        user=request.user, notes=f'Paystack reference: {reference}').exists()
+    if processed:
+        # The paid items were already removed from the cart when the payment was settled.
         messages.info(request, 'This payment has already been processed.')
         return redirect('products:product-list')
+
+    if not pending:
+        messages.error(request, '❌ We could not match this payment to your order. Please contact support.')
+        return redirect('products:checkout')
 
     if not settings.PAYSTACK_SECRET_KEY:
         messages.error(request, '❌ Online payment verification is not configured.')
         return redirect('products:checkout')
 
     try:
-        import requests
-        headers = {
-            'Authorization': f'Bearer {settings.PAYSTACK_SECRET_KEY}',
-            'Content-Type': 'application/json',
-        }
-
-        response = requests.get(
-            f'https://api.paystack.co/transaction/verify/{reference}',
-            headers=headers,
-            timeout=15,
-        )
-        result = response.json()
-
-        if result.get('status') and result.get('data', {}).get('status') == 'success':
-            amount = result['data']['amount'] / 100
-            metadata = result['data'].get('metadata', {}) or {}
-            insurance_opted = False
-            insurance_cost = 0.0
-
-            if isinstance(metadata, dict):
-                custom_fields = metadata.get('custom_fields', [])
-                if isinstance(custom_fields, list):
-                    custom_field_values = {
-                        field.get('variable_name'): field.get('value')
-                        for field in custom_fields
-                        if isinstance(field, dict) and field.get('variable_name')
-                    }
-                    metadata = {**custom_field_values, **metadata}
-                insurance_opted = str(metadata.get('insurance_opted', False)).lower() in {'true', '1', 'yes'}
-
-            shipping_address_id = metadata.get('shipping_address_id') if isinstance(metadata, dict) else None
-            shipping_address = UserAddress.objects.filter(
-                id=shipping_address_id,
-                user=request.user,
-            ).first()
-            if not shipping_address:
-                messages.error(request, '❌ Please choose a valid delivery address before payment.')
-                return redirect('products:checkout')
-
-            cart = request.session.get('cart', {})
-            _, cart_total = _get_cart_products(request, cart)
-            _, coupon_discount = _get_coupon_values(request, cart_total)
-            total_after_coupon = max(cart_total - coupon_discount, 0)
-            insurance_cost = _calculate_insurance_cost(total_after_coupon, insurance_opted)
-            expected_amount = round(total_after_coupon + insurance_cost, 2)
-            if round(amount, 2) != expected_amount:
-                messages.error(request, '❌ Payment amount does not match the order total.')
-                return redirect('products:checkout')
-
-            _create_paid_order_from_cart(
-                request,
-                amount,
-                insurance_opted=insurance_opted,
-                insurance_cost=insurance_cost,
-                reference=reference,
-                shipping_address_id=shipping_address_id,
-            )
-
-            request.session['cart'] = {}
-            _sync_abandoned_cart(request, {})
-
-            messages.success(request, f'✅ Payment successful! Amount: ₦{amount:,.2f}. Order confirmation sent to {request.user.email}')
-            return redirect('products:product-list')
-        else:
-            error_msg = result.get('data', {}).get('gateway_response', 'Payment verification failed')
-            messages.error(request, f'❌ Payment verification failed: {error_msg}')
+        data, error = _fetch_transaction(reference)
+        if error:
+            messages.error(request, f'❌ Payment verification failed: {error}')
             return redirect('products:checkout')
-
-    except Exception as e:
-        messages.error(request, f'❌ Payment error: {str(e)}')
+        outcome = payments.settle(reference, data)
+    except Exception:
+        logger.exception('Paystack verification failed for %s', reference)
+        messages.error(request, '❌ We could not confirm your payment yet. Please do not pay again; contact support if no order appears.')
         return redirect('products:checkout')
+
+    if outcome == 'mismatch':
+        messages.error(request, '❌ Payment amount does not match the order total. Please contact support.')
+        return redirect('products:checkout')
+
+    if outcome == 'paid':
+        request.session['cart'] = payments.remaining_cart(request.session.get('cart', {}), pending.cart)
+    _sync_abandoned_cart(request, request.session.get('cart', {}))
+    messages.success(request, f'✅ Payment successful! Amount: ₦{pending.amount_kobo / 100:,.2f}. Order confirmation sent to {request.user.email}')
+    return redirect('products:product-list')
 
 
 def paystack_callback(request):
@@ -2110,59 +2045,27 @@ def wallet_topup_verify(request):
         messages.error(request, '❌ Online payment verification is not configured.')
         return redirect('products:wallet')
 
-    try:
-        import requests
-        headers = {
-            'Authorization': f'Bearer {settings.PAYSTACK_SECRET_KEY}',
-            'Content-Type': 'application/json',
-        }
-
-        response = requests.get(
-            f'https://api.paystack.co/transaction/verify/{reference}',
-            headers=headers,
-            timeout=15,
-        )
-        result = response.json()
-
-        if result.get('status') and result.get('data', {}).get('status') == 'success':
-            amount = result['data']['amount'] / 100
-            metadata = result['data'].get('metadata', {}) or {}
-            wallet_top_up = False
-            if isinstance(metadata, dict):
-                custom_fields = metadata.get('custom_fields', [])
-                custom_field_values = {}
-                if isinstance(custom_fields, list):
-                    custom_field_values = {
-                        field.get('variable_name'): field.get('value')
-                        for field in custom_fields
-                        if isinstance(field, dict) and field.get('variable_name')
-                    }
-                wallet_top_up = str(
-                    metadata.get('wallet_top_up', custom_field_values.get('wallet_top_up', 'false'))
-                ).lower() in {'true', '1', 'yes'}
-
-            if wallet_top_up:
-                wallet, _ = Wallet.objects.get_or_create(user=request.user)
-                wallet.deposit(amount)
-                WalletTransaction.objects.create(
-                    wallet=wallet,
-                    transaction_type='top_up',
-                    amount=amount,
-                    reference=reference,
-                    description='Wallet top-up via Paystack'
-                )
-                messages.success(request, f'✅ Wallet topped up with ₦{amount:,.2f}')
-                return redirect('products:wallet')
-
-            messages.error(request, '❌ Invalid wallet top-up transaction.')
-            return redirect('products:wallet')
-        else:
-            error_msg = result.get('data', {}).get('gateway_response', 'Payment verification failed')
-            messages.error(request, f'❌ Wallet top-up failed: {error_msg}')
-            return redirect('products:wallet')
-    except Exception as e:
-        messages.error(request, f'❌ Wallet top-up error: {str(e)}')
+    pending = PendingPayment.objects.filter(reference=reference, user=request.user, purpose='wallet').first()
+    if not pending:
+        messages.error(request, '❌ We could not match this payment to a wallet top-up. Please contact support.')
         return redirect('products:wallet')
+
+    try:
+        data, error = _fetch_transaction(reference)
+        if error:
+            messages.error(request, f'❌ Wallet top-up failed: {error}')
+            return redirect('products:wallet')
+        outcome = payments.settle(reference, data)
+    except Exception:
+        logger.exception('Wallet top-up verification failed for %s', reference)
+        messages.error(request, '❌ We could not confirm your top-up yet. Please do not pay again.')
+        return redirect('products:wallet')
+
+    if outcome == 'mismatch':
+        messages.error(request, '❌ Payment amount does not match the top-up. Please contact support.')
+    else:
+        messages.success(request, f'✅ Wallet topped up with ₦{pending.amount_kobo / 100:,.2f}')
+    return redirect('products:wallet')
 
 
 def analytics_dashboard(request):

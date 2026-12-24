@@ -1,7 +1,7 @@
 # 🛒 RedCart — Retail-Logistics-Core
 
 [![CI](https://github.com/peterafolabi-dev/Retail-Logistics-Core/actions/workflows/ci.yml/badge.svg)](https://github.com/peterafolabi-dev/Retail-Logistics-Core/actions/workflows/ci.yml)
-![Django tests](https://img.shields.io/badge/django%20tests-98%20passing-1F8A4C)
+![Django tests](https://img.shields.io/badge/django%20tests-109%20passing-1F8A4C)
 ![Python](https://img.shields.io/badge/python-3.12-3776AB)
 ![Next.js](https://img.shields.io/badge/Next.js-15-000000)
 
@@ -26,9 +26,10 @@ The choices I'd want a reviewer to see, and why I made them:
 - **One source of truth for money.** The Next.js storefront only *reads* the catalog through a versioned, read-only API (`/products/api/v1/`). Cart, checkout, payments and accounts stay in Django, so there is exactly one place where orders and balances can change.
 - **Never trust the browser about payments.** After checkout, the server calls Paystack's `transaction/verify` endpoint with the reference before an order is marked paid. A redirect back to the site proves nothing on its own.
 - **No double credits.** Referral rewards are paid into wallets inside a database transaction with `select_for_update()`, so two requests arriving at the same time can't credit the same reward twice. Re-opening a payment link is also safe: a Paystack reference that was already processed is not turned into a second order.
+- **A payment is not lost if the browser is.** What is being bought is saved before the Paystack popup opens. A signed webhook (`/payments/webhook/`) and the browser redirect both settle from that record, under a row lock, so each payment is completed once and only for its own buyer and purpose.
 - **The AI is not allowed to guess.** Order status and stock come straight from the database. The model only phrases answers. Policy answers come from a small retrieval layer over real policy documents (`products/rag.py`), and a regression script (`scripts/evaluate.py`) checks the guardrails after changes.
 - **Fraud scoring that fails safe.** Only high-confidence fraud is auto-hidden. Borderline reviews stay public and are flagged for staff, so a false positive never silently buries a real customer.
-- **CI on every push.** GitHub Actions runs `manage.py check`, a missing-migrations check, the 98 Django tests and a TypeScript check of the storefront.
+- **CI on every push.** GitHub Actions runs `manage.py check`, a missing-migrations check, the 109 Django tests and a TypeScript check of the storefront.
 
 ---
 
@@ -114,9 +115,13 @@ manage.py
    python manage.py runserver
    ```
 
+### Paystack webhook
+
+In the Paystack dashboard, under Settings > API Keys & Webhooks, set the webhook URL to `https://redcart-ten.vercel.app/payments/webhook/`. Test and live mode each have their own.
+
 ### Running the tests
 ```bash
-python manage.py test        # 98 Django tests
+python manage.py test        # 109 Django tests
 npx tsc --noEmit             # storefront typecheck
 ```
 

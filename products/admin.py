@@ -416,3 +416,13 @@ class CustomerUserAdmin(_BaseUserAdmin):
 admin.site.unregister(_User)
 admin.site.register(_User, CustomerUserAdmin)
 
+
+
+from .models import PendingPayment
+
+
+@admin.register(PendingPayment)
+class PendingPaymentAdmin(admin.ModelAdmin):
+    list_display = ('reference', 'user', 'purpose', 'status', 'amount_kobo', 'created_at', 'paid_at')
+    list_filter = ('status', 'purpose')
+    search_fields = ('reference', 'user__username', 'user__email')

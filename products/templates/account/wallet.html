@@ -235,7 +235,7 @@
     const button = document.getElementById('wallet-topup-btn');
     if (!button) return;
 
-    button.addEventListener('click', () => {
+    button.addEventListener('click', async () => {
       const amount = prompt('Enter top-up amount in Naira (e.g. 5000):');
       if (!amount) return;
       const amountNumber = parseFloat(amount.replace(/,/g, ''));
@@ -255,13 +255,28 @@
         return;
       }
 
-      const reference = 'WALLET-' + Date.now() + '-' + Math.floor(Math.random() * 1000000);
+      let started;
+      try {
+        const startResponse = await fetch('{% url "paystack-start" %}', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token }}' },
+          body: JSON.stringify({ purpose: 'wallet', amount: amountNumber })
+        });
+        started = await startResponse.json();
+      } catch (error) {
+        started = null;
+      }
+      if (!started || !started.success) {
+        const errorText = (started && started.error) || 'Unable to start the top-up. Please try again.';
+        window.showToast ? window.showToast(errorText, 'error') : alert(errorText);
+        return;
+      }
       const handler = window.PaystackPop.setup({
         key: '{{ paystack_public_key|default:"" }}',
         email: email,
-        amount: Math.round(amountNumber * 100),
+        amount: started.amount_kobo,
         currency: 'NGN',
-        ref: reference,
+        ref: started.reference,
         metadata: {
           custom_fields: [
             { display_name: 'Wallet Top Up', variable_name: 'wallet_top_up', value: 'true' }

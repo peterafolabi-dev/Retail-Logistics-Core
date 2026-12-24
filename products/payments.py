@@ -20,6 +20,63 @@ def _new_reference(prefix):
     return f'{prefix}-{secrets.token_hex(12)}'
 
 
+def stock_problem(products):
+    """A message for the first cart line asking for more than is in stock, else None."""
+    for p in products:
+        if int(p.quantity) > p.available_stock:
+            if p.available_stock <= 0:
+                return f'{p.name} is out of stock.'
+            return f'Only {p.available_stock} of {p.name} left in stock.'
+    return None
+
+
+def place_order(user, lines, address, subtotal, discount, insurance, pay_from_wallet):
+    """Wallet and cash-on-delivery orders: all of it happens, or none of it.
+
+    Returns (order, None) or (None, error message).
+    """
+    with transaction.atomic():
+        # Lock the products so two buyers cannot both take the last item.
+        locked = {p.id: p for p in Product.objects.select_for_update()
+                  .filter(id__in=[line.id for line in lines]).order_by('id')}
+        for line in lines:
+            if line.id not in locked:
+                return None, f'{line.name} is no longer available.'
+            locked[line.id].quantity = line.quantity
+        problem = stock_problem(locked.values())
+        if problem:
+            return None, problem
+
+        wallet = None
+        total = round(subtotal - discount + insurance, 2)
+        if pay_from_wallet:
+            Wallet.objects.get_or_create(user=user)
+            wallet = Wallet.objects.select_for_update().get(user=user)
+            if wallet.balance < total:
+                return None, 'Insufficient wallet balance. Please top up or choose another payment method.'
+
+        order = Order.objects.create(
+            user=user, shipping_address=address, subtotal=subtotal, discount=discount,
+            insurance_opted=insurance > 0, insurance_cost=insurance,
+            is_paid=pay_from_wallet,
+            payment_status='paid' if pay_from_wallet else 'unpaid',
+            status='confirmed' if pay_from_wallet else 'pending',
+            escrow_status='held' if pay_from_wallet else 'pending',
+        )
+        for line in lines:
+            OrderItem.objects.create(order=order, product=locked[line.id],
+                                     quantity=line.quantity, price=line.cart_price)
+            update_stock(locked[line.id], -int(line.quantity), reason='sale')
+
+        if wallet:
+            wallet.withdraw(total)
+            WalletTransaction.objects.create(
+                wallet=wallet, transaction_type='spend', amount=total,
+                reference=f'WALLET-SPEND-{order.id}', description='Wallet payment for order',
+            )
+    return order, None
+
+
 def start_order(user, cart, products, total, discount, insurance, address, session_key):
     snapshot = {str(p.id): {'quantity': int(p.quantity), 'price': float(p.cart_price)} for p in products}
     return PendingPayment.objects.create(
@@ -106,6 +163,9 @@ def _create_order(pending):
             order.notes += f'\nPaid for product {product_id}, which no longer exists.'
             order.save(update_fields=['notes'])
             continue
+        if item['quantity'] > product.available_stock:
+            order.notes += f'\nOversold: {product.name}. Check stock or refund.'
+            order.save(update_fields=['notes'])
         OrderItem.objects.create(order=order, product=product, quantity=item['quantity'], price=item['price'])
         update_stock(product, -item['quantity'], reason='sale')
         lines.append((product.name, item['quantity'], item['price']))

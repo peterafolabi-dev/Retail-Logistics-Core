@@ -17,6 +17,7 @@ Streak rules:
 from datetime import timedelta
 import logging
 
+from django.db import transaction
 from django.utils import timezone
 
 logger = logging.getLogger(__name__)
@@ -71,6 +72,7 @@ def get_reward_status(user):
     }
 
 
+@transaction.atomic
 def claim_daily_reward(user):
     """
     Claims today's reward if not already claimed, crediting the user's
@@ -81,7 +83,9 @@ def claim_daily_reward(user):
     """
     from .models import LoginRewardStreak, Wallet, WalletTransaction
 
-    streak_obj, _ = LoginRewardStreak.objects.get_or_create(user=user)
+    # Row lock: a second claim sent at the same moment waits, then sees today's claim.
+    LoginRewardStreak.objects.get_or_create(user=user)
+    streak_obj = LoginRewardStreak.objects.select_for_update().get(user=user)
     today = timezone.now().date()
 
     if streak_obj.last_claimed_date == today:
@@ -99,7 +103,8 @@ def claim_daily_reward(user):
 
     amount = _reward_for_streak(new_streak)
 
-    wallet, _ = Wallet.objects.get_or_create(user=user)
+    Wallet.objects.get_or_create(user=user)
+    wallet = Wallet.objects.select_for_update().get(user=user)
     wallet.deposit(amount)
     WalletTransaction.objects.create(
         wallet=wallet,

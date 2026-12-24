@@ -1157,3 +1157,61 @@ class LastUsedLoginBadgeTests(TestCase):
     def test_registration_does_not_set_cookie(self):
         r = self.client.get(reverse('products:register'))
         self.assertNotIn('redcart_last_login', r.cookies)
+
+
+class CheckoutSafetyTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username='safe', password='pass', email='safe@example.com')
+        self.client.login(username='safe', password='pass')
+        self.product = Product.objects.create(name='Lamp', price=1000.0, stock=2, image_url='http://a.png')
+        self.address = UserAddress.objects.create(
+            user=self.user, full_name='Safe', phone='08000000000',
+            street_address='1 Test Road', city='Minna', state='Niger', postal_code='920001')
+
+    def _cart(self, cart):
+        session = self.client.session
+        session['cart'] = cart
+        session.save()
+
+    def _checkout(self, channel):
+        return self.client.post(reverse('products:confirm-payment'), json.dumps(
+            {'payment_channel': channel, 'shipping_address_id': self.address.id}),
+            content_type='application/json')
+
+    def test_empty_cart_makes_no_order(self):
+        for channel in ('wallet', 'cod'):
+            self.assertEqual(self._checkout(channel).status_code, 400)
+        self.assertEqual(Order.objects.count(), 0)
+
+    def test_cannot_order_more_than_stock(self):
+        self._cart({str(self.product.id): 3})
+        self.assertEqual(self._checkout('cod').status_code, 400)
+        start = self.client.post(reverse('paystack-start'), json.dumps(
+            {'purpose': 'order', 'shipping_address_id': self.address.id}), content_type='application/json')
+        self.assertEqual(start.status_code, 400)
+        self.assertEqual(Order.objects.count(), 0)
+
+    def test_cart_stops_at_the_stock_level(self):
+        for _ in range(4):
+            self.client.get(reverse('products:add-to-cart', args=[self.product.id]))
+        self.assertEqual(self.client.session['cart'], {str(self.product.id): 2})
+        r = self.client.post(reverse('products:update-cart'), json.dumps(
+            {'product_id': self.product.id, 'quantity': 5}), content_type='application/json')
+        self.assertEqual(r.status_code, 400)
+
+    def test_wallet_order_takes_money_and_stock_together(self):
+        Wallet.objects.create(user=self.user, balance=5000)
+        self._cart({str(self.product.id): 2})
+        self.assertEqual(self._checkout('wallet').status_code, 200)
+        self.assertEqual(Wallet.objects.get(user=self.user).balance, 3000)
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.available_stock, 0)
+
+    def test_failure_midway_keeps_the_money(self):
+        Wallet.objects.create(user=self.user, balance=5000)
+        self._cart({str(self.product.id): 1})
+        with patch('products.payments.update_stock', side_effect=RuntimeError('boom')):
+            with self.assertRaises(RuntimeError):
+                self._checkout('wallet')
+        self.assertEqual(Wallet.objects.get(user=self.user).balance, 5000)
+        self.assertEqual(Order.objects.count(), 0)

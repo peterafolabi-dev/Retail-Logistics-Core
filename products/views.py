@@ -245,6 +245,9 @@ def paystack_start(request):
             address = UserAddress.objects.filter(id=address_id, user=request.user).first()
         if not address:
             return JsonResponse({'success': False, 'error': 'Please choose a valid delivery address before payment.'}, status=400)
+        problem = payments.stock_problem(products)
+        if problem:
+            return JsonResponse({'success': False, 'error': problem}, status=400)
         _, discount = _get_coupon_values(request, cart_total)
         total = max(cart_total - discount, 0)
         insurance_opted = str(payload.get('insurance_opted')).lower() == 'true'
@@ -289,7 +292,9 @@ def paystack_verify(request):
 
     pending = PendingPayment.objects.filter(reference=reference, user=request.user, purpose='order').first()
     processed = (pending and pending.status == 'paid') or Order.objects.filter(
-        user=request.user, notes=f'Paystack reference: {reference}').exists()
+        Q(notes=f'Paystack reference: {reference}') |
+        Q( notes__startswith=f'Paystack reference: {reference}\n'),
+        user=request.user).exists()
     if processed:
         # The paid items were already removed from the cart when the payment was settled.
         messages.info(request, 'This payment has already been processed.')
@@ -879,6 +884,13 @@ def add_to_cart(request, item_id):
     cart = request.session.get('cart', {})
     product_id = str(product.id)
 
+    in_cart = cart.get(product_id, 0)
+    if isinstance(in_cart, dict):
+        in_cart = in_cart.get('quantity', 0)
+    if int(in_cart) >= product.available_stock:
+        messages.warning(request, f"⚠️ Only {product.available_stock} of {product.name} in stock, and they are already in your cart.")
+        return _redirect_back(request, 'products:product-list')
+
     if product.has_active_sale:
         price = float(product.sale_price)
     else:
@@ -998,6 +1010,10 @@ def update_cart(request):
     cart = request.session.get("cart", {})
     if product_id not in cart:
         return JsonResponse({"success": False, "error": "Item not in cart"}, status=404)
+
+    product = Product.objects.filter(id=int(product_id)).first() if product_id.isdigit() else None
+    if product and quantity > product.available_stock:
+        return JsonResponse({"success": False, "error": f"Only {max(product.available_stock, 0)} left in stock"}, status=400)
 
     if isinstance(cart[product_id], dict):
         cart[product_id]["quantity"] = quantity
@@ -1266,136 +1282,28 @@ def confirm_payment(request):
                 payload = {}
 
             payment_channel = payload.get('payment_channel', 'card')
-            if payment_channel == 'wallet':
-                insurance_opted = str(payload.get('insurance_opted', 'false')).lower() in {'true', '1', 'yes'}
-                try:
-                    insurance_cost = float(payload.get('insurance_cost', 0) or 0)
-                except (TypeError, ValueError):
-                    insurance_cost = 0.0
-                shipping_address = UserAddress.objects.filter(
-                    id=payload.get('shipping_address_id'),
-                    user=request.user,
-                ).first()
-
-                cart = request.session.get('cart', {})
-                products, cart_total = _get_cart_products(request, cart)
-                _, coupon_discount = _get_coupon_values(request, cart_total)
-                total_after_coupon = max(cart_total - coupon_discount, 0)
-                insurance_cost = _calculate_insurance_cost(total_after_coupon, insurance_opted)
-                total_amount = round(total_after_coupon + insurance_cost, 2)
-
+            if payment_channel in ('wallet', 'cod'):
+                address_id = str(payload.get('shipping_address_id') or '')
+                shipping_address = None
+                if address_id.isdigit():
+                    shipping_address = UserAddress.objects.filter(id=address_id, user=request.user).first()
                 if not shipping_address:
                     return JsonResponse({'success': False, 'error': 'Please choose a valid delivery address.'}, status=400)
 
-                wallet, _ = Wallet.objects.get_or_create(user=request.user)
-                if wallet.balance < total_amount:
-                    return JsonResponse({'success': False, 'error': 'Insufficient wallet balance. Please top up or choose another payment method.'}, status=400)
-
-                try:
-                    wallet.withdraw(total_amount)
-                    WalletTransaction.objects.create(
-                        wallet=wallet,
-                        transaction_type='spend',
-                        amount=total_amount,
-                        reference=f'WALLET-SPEND-{int(timezone.now().timestamp())}',
-                        description='Wallet payment for order'
-                    )
-                except Exception as e:
-                    return JsonResponse({'success': False, 'error': str(e)}, status=400)
-
-                order = Order.objects.create(
-                    user=request.user,
-                    shipping_address=shipping_address,
-                    subtotal=cart_total,
-                    discount=coupon_discount,
-                    insurance_opted=insurance_opted,
-                    insurance_cost=insurance_cost,
-                    is_paid=True,
-                    payment_status='paid',
-                    status='confirmed',
-                    escrow_status='held'
-                )
-
-                for product_id, item_data in cart.items():
-                    try:
-                        product = Product.objects.get(id=int(product_id))
-                        if isinstance(item_data, dict):
-                            quantity = int(item_data.get('quantity', 1))
-                            price = float(item_data.get('price', product.sale_price if product.has_active_sale else product.price))
-                        else:
-                            quantity = int(item_data or 1)
-                            price = product.sale_price if product.has_active_sale else product.price
-
-                        OrderItem.objects.create(
-                            order=order,
-                            product=product,
-                            quantity=quantity,
-                            price=price
-                        )
-                        update_stock(product, -quantity, reason='sale')
-                    except (Product.DoesNotExist, ValueError, TypeError):
-                        continue
-
-                request.session['cart'] = {}
-                _sync_abandoned_cart(request, {})
-                return JsonResponse({
-                    'success': True,
-                    'redirect': reverse('products:order-success', args=[order.id]),
-                    'order_id': order.id,
-                })
-
-            if payment_channel == 'cod':
-                insurance_opted = str(payload.get('insurance_opted', 'false')).lower() in {'true', '1', 'yes'}
-                try:
-                    insurance_cost = float(payload.get('insurance_cost', 0) or 0)
-                except (TypeError, ValueError):
-                    insurance_cost = 0.0
-                shipping_address = UserAddress.objects.filter(
-                    id=payload.get('shipping_address_id'),
-                    user=request.user,
-                ).first()
-
                 cart = request.session.get('cart', {})
                 products, cart_total = _get_cart_products(request, cart)
+                if not products:
+                    return JsonResponse({'success': False, 'error': 'Your cart is empty.'}, status=400)
                 _, coupon_discount = _get_coupon_values(request, cart_total)
-                total_after_coupon = max(cart_total - coupon_discount, 0)
-                insurance_cost = _calculate_insurance_cost(total_after_coupon, insurance_opted)
+                insurance_opted = str(payload.get('insurance_opted', 'false')).lower() in {'true', '1', 'yes'}
+                insurance_cost = _calculate_insurance_cost(max(cart_total - coupon_discount, 0), insurance_opted)
 
-                if not shipping_address:
-                    return JsonResponse({'success': False, 'error': 'Please choose a valid delivery address.'}, status=400)
-
-                order = Order.objects.create(
-                    user=request.user,
-                    shipping_address=shipping_address,
-                    subtotal=cart_total,
-                    discount=coupon_discount,
-                    insurance_opted=insurance_opted,
-                    insurance_cost=insurance_cost,
-                    is_paid=False,
-                    payment_status='unpaid',
-                    status='pending',
-                    escrow_status='pending'
+                order, error = payments.place_order(
+                    request.user, products, shipping_address, cart_total, coupon_discount,
+                    insurance_cost, pay_from_wallet=payment_channel == 'wallet',
                 )
-
-                for product_id, item_data in cart.items():
-                    try:
-                        product = Product.objects.get(id=int(product_id))
-                        if isinstance(item_data, dict):
-                            quantity = int(item_data.get('quantity', 1))
-                            price = float(item_data.get('price', product.sale_price if product.has_active_sale else product.price))
-                        else:
-                            quantity = int(item_data or 1)
-                            price = product.sale_price if product.has_active_sale else product.price
-
-                        OrderItem.objects.create(
-                            order=order,
-                            product=product,
-                            quantity=quantity,
-                            price=price
-                        )
-                        update_stock(product, -quantity, reason='sale')
-                    except (Product.DoesNotExist, ValueError, TypeError):
-                        continue
+                if error:
+                    return JsonResponse({'success': False, 'error': error}, status=400)
 
                 request.session['cart'] = {}
                 _sync_abandoned_cart(request, {})

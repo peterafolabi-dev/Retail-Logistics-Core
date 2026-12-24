@@ -1050,3 +1050,30 @@ class DailyVisitor(models.Model):
 
     def __str__(self):
         return f'{self.date} {self.visitor_key}'
+
+
+class PendingPayment(models.Model):
+    """What a Paystack reference is meant to pay for, saved before the popup opens.
+
+    The callback and the webhook both settle from this record, so a payment is
+    completed once, for the right user and purpose, even if the browser never returns.
+    """
+    PURPOSES = [('order', 'Order'), ('wallet', 'Wallet top-up')]
+    STATUSES = [('pending', 'Pending'), ('paid', 'Paid'), ('review', 'Needs review')]
+
+    reference = models.CharField(max_length=100, unique=True)
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='pending_payments')
+    purpose = models.CharField(max_length=10, choices=PURPOSES)
+    status = models.CharField(max_length=10, choices=STATUSES, default='pending')
+    amount_kobo = models.BigIntegerField()
+    cart = models.JSONField(default=dict, blank=True)
+    discount = models.FloatField(default=0)
+    insurance_cost = models.FloatField(default=0)
+    shipping_address = models.ForeignKey(UserAddress, on_delete=models.SET_NULL, null=True, blank=True)
+    session_key = models.CharField(max_length=40, blank=True)
+    order = models.ForeignKey('Order', on_delete=models.SET_NULL, null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    paid_at = models.DateTimeField(null=True, blank=True)
+
+    def __str__(self):
+        return f"{self.reference} ({self.status})"

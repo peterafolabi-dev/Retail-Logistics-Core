@@ -1,3 +1,8 @@
+import hashlib
+import hmac
+import json
+from django.test import Client
+from products.models import PendingPayment, Wallet
 from datetime import timedelta
 import json
 import os
@@ -1032,7 +1037,65 @@ class PaystackVerifyTests(TestCase):
         }
         return resp
 
+    def _pending(self, reference, user=None, purpose='order'):
+        PendingPayment.objects.get_or_create(reference=reference, defaults={
+            'user': user or self.user, 'purpose': purpose, 'amount_kobo': 10000000,
+            'cart': {str(self.product.id): {'quantity': 2, 'price': 50000.0}} if purpose == 'order' else {},
+            'shipping_address': self.address, 'session_key': self.client.session.session_key,
+        })
+
+    def _webhook(self, reference, kobo=10000000, secret='sk_test_not_real'):
+        body = json.dumps({'event': 'charge.success', 'data': {
+            'reference': reference, 'status': 'success', 'amount': kobo, 'currency': 'NGN'}}).encode()
+        signature = hmac.new(secret.encode(), body, hashlib.sha512).hexdigest()
+        return Client(enforce_csrf_checks=True).post(
+            reverse('paystack-webhook'), body, content_type='application/json',
+            HTTP_X_PAYSTACK_SIGNATURE=signature)
+
+    def test_webhook_creates_the_order_without_the_browser(self):
+        self._pending('ref-hook')
+        self.assertEqual(self._webhook('ref-hook').status_code, 200)
+        self._webhook('ref-hook')  # Paystack retries
+        self.assertEqual(Order.objects.count(), 1)
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.available_stock, 3)
+        self.assertEqual(self.client.session['cart'], {})
+        self._verify(kobo=10000000, reference='ref-hook')
+        self.assertEqual(Order.objects.count(), 1)
+
+    def test_webhook_rejects_a_bad_signature(self):
+        self._pending('ref-forged')
+        self.assertEqual(self._webhook('ref-forged', secret='wrong').status_code, 401)
+        self.assertEqual(Order.objects.count(), 0)
+
+    def test_webhook_flags_a_wrong_amount(self):
+        self._pending('ref-short')
+        self._webhook('ref-short', kobo=100)
+        self.assertEqual(Order.objects.count(), 0)
+        self.assertEqual(PendingPayment.objects.get(reference='ref-short').status, 'review')
+
+    def test_another_users_reference_is_refused(self):
+        other = User.objects.create_user(username='other', password='pass')
+        self._pending('ref-theirs', user=other)
+        self._verify(kobo=10000000, reference='ref-theirs')
+        self.assertEqual(Order.objects.count(), 0)
+
+    def test_wallet_top_up_cannot_be_reused_as_an_order(self):
+        self._pending('ref-wallet', purpose='wallet')
+        self._webhook('ref-wallet')
+        self._webhook('ref-wallet')
+        self._verify(kobo=10000000, reference='ref-wallet')
+        self.assertEqual(Order.objects.count(), 0)
+        self.assertEqual(Wallet.objects.get(user=self.user).balance, 100000.0)
+
+    def test_start_works_out_the_amount_on_the_server(self):
+        r = self.client.post(reverse('paystack-start'), json.dumps(
+            {'purpose': 'order', 'shipping_address_id': self.address.id, 'amount': 1}),
+            content_type='application/json')
+        self.assertEqual(r.json()['amount_kobo'], 10000000)
+
     def _verify(self, kobo, reference='ref-123', status='success'):
+        self._pending(reference)
         with patch('requests.get', return_value=self._paystack_says(kobo, status)):
             return self.client.get(reverse('paystack-verify'), {'reference': reference}, follow=True)
 
@@ -1094,3 +1157,61 @@ class LastUsedLoginBadgeTests(TestCase):
     def test_registration_does_not_set_cookie(self):
         r = self.client.get(reverse('products:register'))
         self.assertNotIn('redcart_last_login', r.cookies)
+
+
+class CheckoutSafetyTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username='safe', password='pass', email='safe@example.com')
+        self.client.login(username='safe', password='pass')
+        self.product = Product.objects.create(name='Lamp', price=1000.0, stock=2, image_url='http://a.png')
+        self.address = UserAddress.objects.create(
+            user=self.user, full_name='Safe', phone='08000000000',
+            street_address='1 Test Road', city='Minna', state='Niger', postal_code='920001')
+
+    def _cart(self, cart):
+        session = self.client.session
+        session['cart'] = cart
+        session.save()
+
+    def _checkout(self, channel):
+        return self.client.post(reverse('products:confirm-payment'), json.dumps(
+            {'payment_channel': channel, 'shipping_address_id': self.address.id}),
+            content_type='application/json')
+
+    def test_empty_cart_makes_no_order(self):
+        for channel in ('wallet', 'cod'):
+            self.assertEqual(self._checkout(channel).status_code, 400)
+        self.assertEqual(Order.objects.count(), 0)
+
+    def test_cannot_order_more_than_stock(self):
+        self._cart({str(self.product.id): 3})
+        self.assertEqual(self._checkout('cod').status_code, 400)
+        start = self.client.post(reverse('paystack-start'), json.dumps(
+            {'purpose': 'order', 'shipping_address_id': self.address.id}), content_type='application/json')
+        self.assertEqual(start.status_code, 400)
+        self.assertEqual(Order.objects.count(), 0)
+
+    def test_cart_stops_at_the_stock_level(self):
+        for _ in range(4):
+            self.client.get(reverse('products:add-to-cart', args=[self.product.id]))
+        self.assertEqual(self.client.session['cart'], {str(self.product.id): 2})
+        r = self.client.post(reverse('products:update-cart'), json.dumps(
+            {'product_id': self.product.id, 'quantity': 5}), content_type='application/json')
+        self.assertEqual(r.status_code, 400)
+
+    def test_wallet_order_takes_money_and_stock_together(self):
+        Wallet.objects.create(user=self.user, balance=5000)
+        self._cart({str(self.product.id): 2})
+        self.assertEqual(self._checkout('wallet').status_code, 200)
+        self.assertEqual(Wallet.objects.get(user=self.user).balance, 3000)
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.available_stock, 0)
+
+    def test_failure_midway_keeps_the_money(self):
+        Wallet.objects.create(user=self.user, balance=5000)
+        self._cart({str(self.product.id): 1})
+        with patch('products.payments.update_stock', side_effect=RuntimeError('boom')):
+            with self.assertRaises(RuntimeError):
+                self._checkout('wallet')
+        self.assertEqual(Wallet.objects.get(user=self.user).balance, 5000)
+        self.assertEqual(Order.objects.count(), 0)

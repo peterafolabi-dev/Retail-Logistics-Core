@@ -1197,7 +1197,7 @@
       };
     };
 
-    const handleCheckout = (event) => {
+    const handleCheckout = async (event) => {
       event.preventDefault();
       const { email, name, selectedChannel, amountWithInsurance, amountKobo } = getFormValues();
       console.log('Checkout click triggered', {
@@ -1249,8 +1249,6 @@
         }
         return;
       }
-
-      const reference = 'REDCART-' + Date.now() + '-' + Math.floor(Math.random() * 1000000);
 
       if (selectedChannel === 'cod' || selectedChannel === 'wallet') {
         const csrfToken = getCookie('csrftoken');
@@ -1351,12 +1349,37 @@
         amountKobo,
         paystackKey: paystackKey ? 'present' : 'missing'
       });
+      let started;
+      try {
+        const startResponse = await fetch("{% url 'paystack-start' %}", {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') },
+          body: JSON.stringify({
+            purpose: 'order',
+            shipping_address_id: document.getElementById('shipping-address')?.value || '',
+            insurance_opted: insuranceCheckbox && insuranceCheckbox.checked ? 'true' : 'false'
+          })
+        });
+        started = await startResponse.json();
+      } catch (error) {
+        started = null;
+      }
+      if (!started || !started.success) {
+        const errorText = (started && started.error) || 'Unable to start payment. Please try again.';
+        if (window.showToast) {
+          window.showToast(errorText, 'error');
+        } else {
+          alert(errorText);
+        }
+        return;
+      }
+
       const handler = window.PaystackPop.setup({
         key: paystackKey,
         email: email,
-        amount: amountKobo,
+        amount: started.amount_kobo,
         currency: 'NGN',
-        ref: reference,
+        ref: started.reference,
         channels: paystackChannels,
         metadata: {
           custom_fields: [

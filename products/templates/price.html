@@ -1,0 +1,6 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}Bargain for {{ stall.product.name }} | RedCart{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'css/stall.css' %}"><script type="module" src="{% static 'js/stall.js' %}"></script>{% endblock %}
+{% block content %}{% include 'partials/stall.html' %}
+{% if others %}<div class="sf-container sf-page"><div class="sf-section-head"><h2>Price another one</h2><a href="{% url 'products:product-list' %}">See everything</a></div><div class="sf-grid sf-grid-5">{% for product in others %}{% include 'partials/product_tile.html' %}{% endfor %}</div></div>{% endif %}{% endblock %}

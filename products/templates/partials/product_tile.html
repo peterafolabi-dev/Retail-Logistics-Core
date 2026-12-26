@@ -40,7 +40,7 @@
     {% if product.is_out_of_stock %}
       <span class="sf-btn sf-btn-outline sf-btn-block is-disabled">Out of stock</span>
     {% else %}
-      <a href="{% url 'products:add-to-cart' product.id %}" class="sf-btn sf-btn-primary sf-btn-block"><i class="bi bi-cart-plus"></i> Add to cart</a>
+      <div class="ptile-buy"><a href="{% url 'products:price' product.id %}" class="sf-btn sf-btn-pink">Price it</a><a href="{% url 'products:add-to-cart' product.id %}" class="sf-btn sf-btn-primary" aria-label="Add {{ product.name }} to cart" title="Add to cart"><i class="bi bi-cart-plus"></i></a></div>
     {% endif %}
   </div>
 </article>

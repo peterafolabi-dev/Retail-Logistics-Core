@@ -3,14 +3,16 @@
    base.html has broad [class*="card"] dark-mode overrides. */
 
 :root {
-  --sf-bg: #f5f5f6;
+  --sf-bg: #ffffff;
   --sf-surface: #ffffff;
-  --sf-surface-2: #f9fafb;
-  --sf-text: #111827;
-  --sf-text-2: #374151;
-  --sf-muted: #6b7280;
-  --sf-border: #e5e7eb;
-  --sf-brand: #d92d20;
+  --sf-surface-2: #fdf3f8;
+  --sf-text: #1c0f2e;
+  --sf-text-2: #3b2d50;
+  --sf-muted: #665876;
+  --sf-border: #e3d8ea;
+  --sf-brand: #e0281b;
+  --sf-blue: #2036b8;
+  --sf-pink: #ffb3d1;
   --sf-brand-hover: #b42318;
   --sf-brand-soft: #fef3f2;
   --sf-success: #067647;
@@ -18,22 +20,22 @@
   --sf-warning: #b54708;
   --sf-warning-soft: #fffaeb;
   --sf-star: #f59e0b;
-  --sf-radius: 10px;
-  --sf-radius-sm: 6px;
+  --sf-radius: 16px;
+  --sf-radius-sm: 12px;
   --sf-shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 1px 3px rgba(16, 24, 40, .08);
   --sf-shadow-lg: 0 12px 24px -6px rgba(16, 24, 40, .14);
   --sf-max: 1280px;
-  --sf-font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --sf-font: "Onest", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
 [data-theme="dark"] {
-  --sf-bg: #0f1115;
-  --sf-surface: #171a21;
-  --sf-surface-2: #1d212a;
+  --sf-bg: #160b26;
+  --sf-surface: #221438;
+  --sf-surface-2: #2c1c46;
   --sf-text: #f3f4f6;
   --sf-text-2: #d1d5db;
   --sf-muted: #9ca3af;
-  --sf-border: #2a2f3a;
+  --sf-border: #45325f;
   --sf-brand: #f04438;
   --sf-brand-hover: #f97066;
   --sf-brand-soft: rgba(240, 68, 56, .12);
@@ -75,7 +77,7 @@ body {
 .sf-btn[disabled], .sf-btn.is-disabled { opacity: .5; pointer-events: none; }
 
 /* ── Header ──────────────────────────────────────────────────────────────── */
-.sf-topbar { background: #111827; color: #e5e7eb; font-size: .8rem; }
+.sf-topbar { background: var(--sf-blue, #2036b8); color: #e5e7eb; font-size: .8rem; }
 .sf-topbar .sf-container { display: flex; justify-content: center; gap: 1.5rem; padding-top: .45rem; padding-bottom: .45rem; flex-wrap: wrap; }
 .sf-topbar span { color: #e5e7eb !important; display: inline-flex; align-items: center; gap: .35rem; }
 .sf-topbar a { color: #fff !important; text-decoration: underline; text-underline-offset: 2px; }
@@ -564,3 +566,30 @@ html[data-theme="light"] .auth-ticker-item strong { color: #0f172a !important; }
 .rc-auth-card .justify-content-between { justify-content: space-between; }
 .rc-auth-card .align-items-center { align-items: center; }
 .rc-auth-card .form-check { display: flex; align-items: center; gap: 8px; }
+
+/* ── Market look ─────────────────────────────────────────────────────────── */
+h1, h2, h3, .sf-logo-text, .sf-price { font-family: "Bagel Fat One", var(--sf-font) !important; font-weight: 400 !important; letter-spacing: 0 !important; }
+.sf-price { font-variant-numeric: tabular-nums; }
+.sf-header { border-bottom: 4px solid var(--sf-brand); }
+.sf-toolbar h1, .sf-section-head h2 { font-size: clamp(1.7rem, 4vw, 2.6rem); line-height: 1.05; }
+.sf-btn { min-height: 48px; font-size: 1rem; }
+.sf-btn-sm { min-height: 44px; }
+.sf-perk { font-size: 1rem; }
+.sf-btn-pink { background: var(--sf-pink, #ffb3d1); color: #1c0f2e !important; border-color: #ffb3d1; }
+.sf-btn-pink:hover { background: #ff96c0; color: #1c0f2e; }
+.ptile { border: 0 !important; box-shadow: none !important; background: transparent !important; }
+.ptile-media { border-radius: 18px; overflow: hidden; background: var(--sf-surface-2); }
+.ptile-media img { transition: transform .35s ease; }
+.ptile:hover .ptile-media img { transform: scale(1.05) rotate(-1deg); }
+.ptile-cat { text-transform: none !important; letter-spacing: 0 !important; font-size: .95rem !important; }
+.ptile-name { font-size: 1.05rem !important; font-weight: 650 !important; }
+.ptile-body { padding: .8rem .2rem 1rem !important; }
+.ptile-buy { display: grid; grid-template-columns: 1fr auto; gap: .5rem; }
+.ptile-buy .sf-btn { padding-inline: .9rem; }
+.sf-price-it { display: flex; align-items: center; gap: 1rem; margin: 0 0 1rem; padding: 1rem 1.2rem; border-radius: 18px; background: var(--sf-pink, #ffb3d1); color: #1c0f2e !important; text-decoration: none; }
+.sf-price-it:hover { background: #ff96c0; }
+.sf-price-it b { display: block; font: 400 1.45rem/1.1 "Bagel Fat One", sans-serif; color: #1c0f2e !important; }
+.sf-price-it span { color: #1c0f2e !important; font-size: 1rem; line-height: 1.35; }
+.sf-price-it i { margin-left: auto; font-size: 1.6rem; color: #1c0f2e !important; }
+.sf-agreed { display: inline-block; padding: .15rem .6rem; border-radius: 8px; background: #ffb3d1; color: #1c0f2e !important; font-weight: 700; font-size: .95rem; }
+@media (prefers-reduced-motion: reduce) { .ptile:hover .ptile-media img { transform: none; } }

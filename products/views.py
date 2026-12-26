@@ -22,6 +22,8 @@ from decimal import Decimal
 
 from django.urls import reverse
 from django.http import JsonResponse, HttpResponse
+from django.views.decorators.csrf import ensure_csrf_cookie
+from . import bargain
 from .models import Product, Comment, Order, OrderItem, Wishlist, AbandonedCart, Coupon, Review, Wallet, WalletTransaction, UserAddress, ChatConversation, ChatMessage, ProductAuthentication
 from .ai_descriptions import generate_description
 from .utils import get_product_recommendations_ai, get_ai_chat_response, update_stock
@@ -538,11 +540,18 @@ def recent_order_activity_api(request):
     })
 
 
+# The first of these in stock is on Madam Risi's table on the front page.
+LANDING_BARGAINS = ('Jordan', 'Air Force', 'Sneaker', 'Headphones')
+
+
+@ensure_csrf_cookie
 def landing_page(request):
     if request.user.is_authenticated:
         return redirect('products:product-list')
 
     featured_products = Product.objects.order_by('-id').prefetch_related('reviews')[:10]
+    hero = next((p for p in (Product.objects.filter(name__icontains=n).order_by('id').first() for n in LANDING_BARGAINS) if p and not p.is_out_of_stock), None)
+    hero = hero or next((p for p in featured_products if not p.is_out_of_stock), None)
 
     if request.method == 'POST':
         first_name = request.POST.get('first_name', '').strip()
@@ -602,6 +611,7 @@ def landing_page(request):
         'featured_products': featured_products,
         'deal_products': deal_products,
         'top_rated': top_rated,
+        'stall': _stall(request, hero, hero=True) if hero else None,
     })
 
 
@@ -874,6 +884,83 @@ def account_dashboard(request):
     })
 
 
+# --- Bargaining with Madam Risi (the rules are in bargain.py) ---
+
+BARGAIN_HOURS = 24
+
+
+def _shop_price(product):
+    return float(product.sale_price if product.has_active_sale else product.price)
+
+
+def _bargain(request, product):
+    """This visitor's negotiation for a product, kept in their session on the server. Starts again when it is old."""
+    table = request.session.setdefault('bargains', {})
+    s, now = table.get(str(product.id)), timezone.now().timestamp()
+    stale = not s or now - s['at'] > BARGAIN_HOURS * 3600 or (not s['deal'] and s['price'] != int(round(_shop_price(product))))
+    if stale:
+        s = table[str(product.id)] = {**bargain.start(_shop_price(product)), 'at': now}
+        for old in sorted(table, key=lambda k: table[k]['at'])[:-12]:
+            del table[old]
+        request.session.modified = True
+    return s
+
+
+def _stall(request, product, hero=False):
+    s = _bargain(request, product)
+    opening = f"We agreed {bargain.money(s['deal'])}. Your {product.name} is waiting." if s['deal'] else bargain._say(s, 'hello')
+    return {'product': product, 'state_json': json.dumps(bargain.public(s)), 'opening': opening, 'hero': hero}
+
+
+@ensure_csrf_cookie
+def price_page(request, product_id):
+    product = get_object_or_404(Product, id=product_id)
+    if product.is_out_of_stock:
+        messages.warning(request, f"{product.name} is finished for now.")
+        return redirect('products:product-detail', product_id=product.id)
+    others = Product.objects.filter(category=product.category).exclude(id=product.id).order_by('?').prefetch_related('reviews')[:5]
+    return render(request, 'price.html', {'stall': _stall(request, product), 'others': others})
+
+
+@require_POST
+def price_say(request, product_id):
+    product = get_object_or_404(Product, id=product_id)
+    try:
+        text = str(json.loads(request.body or '{}').get('text', ''))[:200]
+    except (ValueError, AttributeError):
+        return JsonResponse({'error': 'Bad request'}, status=400)
+    s = _bargain(request, product)
+    out = bargain.answer(s, text, stock=product.available_stock)
+    if out['kind'] == 'deal':
+        s['at'] = timezone.now().timestamp()
+    request.session.modified = True
+    return JsonResponse({'say': out['say'], 'face': out['face'], 'kind': out['kind'], 'state': bargain.public(s)})
+
+
+@cart_login_required
+def price_take(request, product_id):
+    """Puts the agreed price in the cart. The price comes from the session, never from the browser."""
+    product = get_object_or_404(Product, id=product_id)
+    s = request.session.get('bargains', {}).get(str(product.id))
+    if not s or not s['deal'] or timezone.now().timestamp() - s['at'] > BARGAIN_HOURS * 3600:
+        messages.info(request, 'Agree on a price first.')
+        return redirect('products:price', product_id=product.id)
+    if product.available_stock < s['pieces']:
+        messages.error(request, f"Only {max(product.available_stock, 0)} of {product.name} left.")
+        return redirect('products:product-detail', product_id=product.id)
+    cart = request.session.get('cart', {})
+    cart[str(product.id)] = {'quantity': s['pieces'], 'price': float(s['deal']), 'pieces': s['pieces'], 'until': s['at'] + BARGAIN_HOURS * 3600}
+    request.session['cart'] = cart
+    _sync_abandoned_cart(request, cart)
+    messages.success(request, f"{product.name} is in your cart at {bargain.money(s['deal'])}{' each' if s['pieces'] > 1 else ''}.")
+    return redirect('products:view-cart')
+
+
+def _bargain_holds(item, product, quantity):
+    """An agreed price lasts 24 hours, for the number of pieces agreed up to five, and never beats a cheaper sale."""
+    return ('until' not in item) or (item['until'] > timezone.now().timestamp() and item['pieces'] <= quantity <= bargain.PIECES and item['price'] <= _shop_price(product))
+
+
 @cart_login_required
 def add_to_cart(request, item_id):
     product = get_object_or_404(Product, id=item_id)
@@ -925,7 +1012,8 @@ def _get_cart_products(request, cart):
 
         if isinstance(item_data, dict):
             quantity = item_data.get('quantity', 1)
-            price = item_data.get('price', product.sale_price if product.has_active_sale else product.price)
+            price = item_data.get('price', _shop_price(product)) if _bargain_holds(item_data, product, quantity) else _shop_price(product)
+            product.bargained = 'until' in item_data and price == item_data.get('price')
         else:
             quantity = int(item_data or 1)
             price = product.sale_price if product.has_active_sale else product.price

@@ -75,6 +75,7 @@
         {% if summary %}<p class="sf-summary">{{ summary }}</p>{% endif %}
       {% endwith %}
 
+      {% if not product.is_out_of_stock %}<a class="sf-price-it" href="{% url 'products:price' product.id %}"><div><b>Price it</b><span>Bargain with Madam Risi. She has a secret lowest price for you.</span></div><i class="bi bi-arrow-right"></i></a>{% endif %}
       <div class="sf-buy-actions">
         {% if product.is_out_of_stock %}
           <button type="button" class="sf-btn sf-btn-primary" disabled>Out of stock</button>

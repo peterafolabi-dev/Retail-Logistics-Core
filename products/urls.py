@@ -19,6 +19,11 @@ urlpatterns = [
     path('api/v1/products/<int:product_id>/', api_v1.product_detail, name='api-v1-product-detail'),
     path('product/<int:product_id>/review/', views.submit_review, name='submit-review'),
 
+    # Bargaining
+    path('price/<int:product_id>/', views.price_page, name='price'),
+    path('price/<int:product_id>/say/', views.price_say, name='price-say'),
+    path('price/<int:product_id>/take/', views.price_take, name='price-take'),
+
     # 🛒 Cart actions
     path('add-to-cart/<int:item_id>/', views.add_to_cart, name='add-to-cart'),
     path('delete-from-cart/<int:product_id>/', views.delete_from_cart, name='delete-from-cart'),

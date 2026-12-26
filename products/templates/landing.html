@@ -1,36 +1,13 @@
 {% extends 'base.html' %}
 {% load static %}
 
-{% block title %}RedCart — Shop phones, laptops, fashion &amp; more in Nigeria{% endblock %}
+{% block title %}RedCart | Do not pay that price{% endblock %}
+{% block meta_description %}A Nigerian online shop where you bargain. Talk Madam Risi down to her secret lowest price.{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'css/stall.css' %}"><script type="module" src="{% static 'js/stall.js' %}"></script>{% endblock %}
 
 {% block content %}
+{% if stall %}{% include 'partials/stall.html' %}{% endif %}
 <div class="sf-container sf-page">
-
-  <section class="sf-hero">
-    <div>
-      <span class="sf-eyebrow">New arrivals every week</span>
-      <h1>The tech, fashion and home essentials you love, delivered across Nigeria.</h1>
-      <p>Shop trusted brands at naira prices, pay securely with Paystack and track every order to your door.</p>
-      <div class="sf-hero-actions">
-        <a href="{% url 'products:product-list' %}" class="sf-btn sf-btn-primary">Shop all products</a>
-        <a href="{% url 'products:register' %}" class="sf-btn sf-btn-outline">Create free account</a>
-      </div>
-    </div>
-    {% if featured_products %}
-    <div class="sf-hero-grid" aria-hidden="true">
-      {% for product in featured_products|slice:":6" %}
-        <a href="{% url 'products:product-detail' product.id %}" tabindex="-1"><img src="{{ product.image_src }}" alt="" loading="lazy"></a>
-      {% endfor %}
-    </div>
-    {% endif %}
-  </section>
-
-  <div class="sf-perks">
-    <div class="sf-panel sf-perk"><i class="bi bi-truck"></i><div><strong>Free delivery</strong><span>2–5 business days nationwide</span></div></div>
-    <div class="sf-panel sf-perk"><i class="bi bi-shield-check"></i><div><strong>Buyer protection</strong><span>Help if an order goes wrong</span></div></div>
-    <div class="sf-panel sf-perk"><i class="bi bi-credit-card"></i><div><strong>Secure checkout</strong><span>Cards, transfer &amp; wallet</span></div></div>
-    <div class="sf-panel sf-perk"><i class="bi bi-chat-dots"></i><div><strong>24/7 assistant</strong><span>Ask about any product</span></div></div>
-  </div>
 
   <div class="sf-section-head"><h2>Shop by category</h2><a href="{% url 'products:product-list' %}">See all</a></div>
   <div class="sf-cats">

@@ -1,0 +1,20 @@
+{% load static humanize %}
+<section class="stall" data-stall data-url="{% url 'products:price-say' stall.product.id %}" data-page="{% url 'products:price' stall.product.id %}" data-name="{{ stall.product.name }}" data-opening="{{ stall.opening }}" aria-label="Bargain for {{ stall.product.name }}">
+  {% csrf_token %}<script type="application/json" data-state>{{ stall.state_json|safe }}</script>
+  <div class="stall-scene"><div class="stall-face" data-face></div>
+    <p class="stall-say" data-say role="status"></p><p class="stall-me" data-me aria-hidden="true"></p>
+    <a class="stall-thing" href="{% url 'products:product-detail' stall.product.id %}"><img src="{{ stall.product.image_src }}" alt=""><span>{{ stall.product.name }}</span></a>
+    <p class="stall-tag"><s data-old hidden></s><b data-ask></b><small data-each></small></p>
+  </div>
+  <div class="stall-desk">
+    {% if stall.hero %}<h1>Do not pay<br>that price.</h1><p class="stall-lead">She has a secret lowest price for you.</p>{% else %}<h1>{{ stall.product.name }}</h1>{% endif %}
+    <div class="stall-mood"><span data-moodword></span><i><b data-mood></b></i><button type="button" data-voice aria-pressed="false">Voice off</button></div>
+    <div data-talk>
+      <label class="stall-offer">Your price <output data-offer></output><input type="range" data-slider min="0" max="100"></label>
+      <button type="button" class="stall-go" data-send>Offer</button>
+      <div class="stall-chips"><button type="button" data-quick="How much last?">How much last?</button><button type="button" data-quick="It is too much">It is too much</button><button type="button" data-quick="Abeg, my fine madam">Abeg, my fine madam</button><button type="button" data-quick="I am going to another shop">I am going</button><button type="button" data-quick="2 pieces">2 pieces</button></div>
+      <form class="stall-form" data-form><label class="visually-hidden" for="stall-text">Say it your own way</label><input id="stall-text" data-text maxlength="120" autocomplete="off" placeholder="Or say it your own way"><button>Say</button></form>
+    </div>
+    <div class="stall-won" data-won hidden><h2 data-saved></h2><p data-score></p><a class="stall-go" href="{% url 'products:price-take' stall.product.id %}">Put it in my cart</a><button type="button" class="stall-share" data-share>Challenge a friend</button><p class="stall-note">The price is yours for 24 hours.</p></div>
+  </div>
+</section>

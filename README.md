@@ -1,7 +1,7 @@
-# 🛒 RedCart — Retail-Logistics-Core
+# 🛒 RedCart: do not pay that price
 
 [![CI](https://github.com/peterafolabi-dev/Retail-Logistics-Core/actions/workflows/ci.yml/badge.svg)](https://github.com/peterafolabi-dev/Retail-Logistics-Core/actions/workflows/ci.yml)
-![Django tests](https://img.shields.io/badge/django%20tests-114%20passing-1F8A4C)
+![Django tests](https://img.shields.io/badge/django%20tests-128%20passing-1F8A4C)
 ![Python](https://img.shields.io/badge/python-3.12-3776AB)
 ![Next.js](https://img.shields.io/badge/Next.js-15-000000)
 
@@ -14,6 +14,16 @@ An e-commerce platform built solo with **Django + PostgreSQL**, with a **Next.js
 | Payments | Paystack in **test mode**: use Paystack's public test card, no real money moves |
 
 ![RedCart storefront](docs/portfolio/redcart.jpg)
+
+## Bargain with Madam Risi
+
+Every product has a **Price it** button. A 3D market seller asks for the shop price, and you talk her down the way people do in a Nigerian market: *"How much last?"*, *"Abeg, my fine madam"*, *"I am going to another shop"*, or a number.
+
+- **She is rules, not an AI model** (`products/bargain.py`). She keeps a secret lowest price, a mood and a memory. She likes buyers who come up, gets tired of repeated offers, and calls you back the first time you walk away. Only the first time.
+- **The secret stays on the server.** The browser is only told her lowest price after the deal, together with your score.
+- **Three promises are tested on 1,500 random buyers:** she never sells below her lowest price, never raises a price she already gave, and the price she agrees to is the price in the cart.
+- **The agreed price is safe at checkout.** It comes from the session, lasts 24 hours, only holds for the number of pieces agreed, and loses to a cheaper flash sale. Paystack payments are still checked against the server's own total.
+- The seller is drawn with three.js in `stall/stall.js`. Rebuild with `npx esbuild stall/stall.js --bundle --minify --format=esm --outfile=static/js/stall.js` after `npm install three`.
 
 **📖 Read the [case study](docs/CASE_STUDY.md)**: the problem, architecture diagrams, how the AI assistant avoids making things up, and the hard parts.
 
@@ -29,7 +39,7 @@ The choices I'd want a reviewer to see, and why I made them:
 - **A payment is not lost if the browser is.** What is being bought is saved before the Paystack popup opens. A signed webhook (`/payments/webhook/`) and the browser redirect both settle from that record, under a row lock, so each payment is completed once and only for its own buyer and purpose.
 - **The AI is not allowed to guess.** Order status and stock come straight from the database. The model only phrases answers. Policy answers come from a small retrieval layer over real policy documents (`products/rag.py`), and a regression script (`scripts/evaluate.py`) checks the guardrails after changes.
 - **Fraud scoring that fails safe.** Only high-confidence fraud is auto-hidden. Borderline reviews stay public and are flagged for staff, so a false positive never silently buries a real customer.
-- **CI on every push.** GitHub Actions runs `manage.py check`, a missing-migrations check, the 114 Django tests and a TypeScript check of the storefront.
+- **CI on every push.** GitHub Actions runs `manage.py check`, a missing-migrations check, the 128 Django tests and a TypeScript check of the storefront.
 
 ---
 

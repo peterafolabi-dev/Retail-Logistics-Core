@@ -512,7 +512,7 @@
         <div class="rc-item"
              data-id="{{ product.id }}"
              data-sale="{% if product.has_active_sale %}1{% else %}0{% endif %}"
-             data-price="{% if product.has_active_sale %}{{ product.sale_price|floatformat:2 }}{% else %}{{ product.price|floatformat:2 }}{% endif %}"
+             data-price="{% if product.bargained %}{{ product.cart_price|floatformat:2 }}{% elif product.has_active_sale %}{{ product.sale_price|floatformat:2 }}{% else %}{{ product.price|floatformat:2 }}{% endif %}"
              data-base-price="{{ product.price|floatformat:2 }}"
              data-remove-url="{% url 'products:delete-from-cart' product.id %}">
 
@@ -530,7 +530,11 @@
           </div>
 
           <div class="rc-unit">
-            {% if product.has_active_sale %}
+            {% if product.bargained %}
+              <span class="rc-unit-now">&#8358;{{ product.cart_price|floatformat:2|intcomma }}</span>
+              <span class="rc-unit-was">&#8358;{{ product.price|floatformat:2|intcomma }}</span>
+              <span class="sf-agreed">Agreed price</span>
+            {% elif product.has_active_sale %}
               <span class="rc-unit-now">&#8358;{{ product.sale_price|floatformat:2|intcomma }}</span>
               <span class="rc-unit-was">&#8358;{{ product.price|floatformat:2|intcomma }}</span>
             {% else %}

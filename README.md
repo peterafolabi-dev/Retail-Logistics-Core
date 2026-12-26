@@ -131,7 +131,7 @@ In the Paystack dashboard, under Settings > API Keys & Webhooks, set the webhook
 
 ### Running the tests
 ```bash
-python manage.py test        # 114 Django tests
+python manage.py test        # 128 Django tests
 npx tsc --noEmit             # storefront typecheck
 ```
 

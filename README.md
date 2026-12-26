@@ -1,7 +1,7 @@
 # 🛒 RedCart: do not pay that price
 
 [![CI](https://github.com/peterafolabi-dev/Retail-Logistics-Core/actions/workflows/ci.yml/badge.svg)](https://github.com/peterafolabi-dev/Retail-Logistics-Core/actions/workflows/ci.yml)
-![Django tests](https://img.shields.io/badge/django%20tests-128%20passing-1F8A4C)
+![Django tests](https://img.shields.io/badge/django%20tests-135%20passing-1F8A4C)
 ![Python](https://img.shields.io/badge/python-3.12-3776AB)
 ![Next.js](https://img.shields.io/badge/Next.js-15-000000)
 
@@ -14,6 +14,12 @@ An e-commerce platform built solo with **Django + PostgreSQL**, with a **Next.js
 | Payments | Paystack in **test mode**: use Paystack's public test card, no real money moves |
 
 ![RedCart storefront](docs/portfolio/redcart.jpg)
+
+## One look on every page
+
+Every page shares one stylesheet (`static/css/shop.css`): shop, cart, checkout, wallet, orders, support and the guides.
+
+![RedCart pages](docs/portfolio/every-page.jpg)
 
 ## Bargain with Madam Risi
 

@@ -87,6 +87,7 @@ urlpatterns = [
 
     # 📝 Blog & Content Pages
     path('blog/', views.blog_page, name='blog'),
+    path('blog/<slug:slug>/', views.article_page, name='article'),
     path('reviews/', views.reviews_page, name='reviews'),
     path('api/chat/', views.ai_chat, name='api-chat'),
     path('api/chat/conversations/', views.chat_conversations_list, name='chat-conversations'),

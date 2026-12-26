@@ -64,7 +64,7 @@
   .os-facts { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1px; margin: 0 0 1.5rem; border: 1px solid var(--sf-border); border-radius: var(--sf-radius); overflow: hidden; background: var(--sf-border); text-align: left; }
   @media (min-width: 640px) { .os-facts { grid-template-columns: repeat(4, 1fr); } }
   .os-facts div { padding: .85rem 1rem; background: var(--sf-surface); }
-  .os-facts dt { font-size: .75rem; font-weight: 500; color: var(--sf-muted) !important; }
+  .os-facts dt { font-size: .9rem; font-weight: 500; color: var(--sf-muted) !important; }
   .os-facts dd { margin: .15rem 0 0; font-weight: 700; color: var(--sf-text) !important; }
   .os-actions { display: flex; flex-wrap: wrap; gap: .6rem; justify-content: center; }
   .os-items { list-style: none; margin: 0; padding: 0; }
@@ -77,8 +77,8 @@
   .os-items span { font-weight: 700; color: var(--sf-text) !important; }
   .os-next ol { list-style: none; margin: 0 0 1rem; padding: 0; counter-reset: step; }
   .os-next li { counter-increment: step; position: relative; padding: 0 0 1rem 2.75rem; }
-  .os-next li::before { content: counter(step); position: absolute; left: 0; top: 0; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--sf-brand-soft); color: var(--sf-brand); font-weight: 700; font-size: .85rem; }
+  .os-next li::before { content: counter(step); position: absolute; left: 0; top: 0; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--sf-brand-soft); color: var(--sf-brand); font-weight: 700; font-size: .9rem; }
   .os-next li strong { display: block; color: var(--sf-text) !important; }
-  .os-next li span { font-size: .88rem; color: var(--sf-muted) !important; }
+  .os-next li span { font-size: .9rem; color: var(--sf-muted) !important; }
 </style>
 {% endblock %}

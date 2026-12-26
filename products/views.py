@@ -21,8 +21,9 @@ import urllib.error
 from decimal import Decimal
 
 from django.urls import reverse
-from django.http import JsonResponse, HttpResponse
+from django.http import Http404, JsonResponse, HttpResponse
 from django.views.decorators.csrf import ensure_csrf_cookie
+from .articles import ARTICLES, by_slug
 from . import bargain
 from .models import Product, Comment, Order, OrderItem, Wishlist, AbandonedCart, Coupon, Review, Wallet, WalletTransaction, UserAddress, ChatConversation, ChatMessage, ProductAuthentication
 from .ai_descriptions import generate_description
@@ -427,7 +428,7 @@ def index(request):
 
 @login_required
 def security_intelligence(request):
-    return render(request, 'security_intelligence.html')
+    return redirect('products:dashboard' if request.user.is_staff else 'products:product-list')
 
 
 @login_required
@@ -619,47 +620,10 @@ def login_page(request):
     return login_enhanced(request)
 
 
-def _get_auth_ticker_items():
-    user_count = User.objects.count()
-    completed_orders = Order.objects.filter(status='delivered').count()
-    reviews_count = Review.objects.count()
-
-    if user_count < 50:
-        return []
-
-    ticker_items = []
-
-    if user_count > 0:
-        ticker_items.append({
-            'icon': 'bi bi-people-fill',
-            'strong': f'{user_count:,}',
-            'label': 'Registered users',
-        })
-
-    if completed_orders > 0:
-        ticker_items.append({
-            'icon': 'bi bi-cart4',
-            'strong': f'{completed_orders:,}',
-            'label': 'Orders completed',
-        })
-
-    if reviews_count >= 5:
-        avg_rating = Review.objects.aggregate(avg_rating=Avg('rating'))['avg_rating']
-        if avg_rating is not None:
-            ticker_items.append({
-                'icon': 'bi bi-star-fill',
-                'strong': f'{avg_rating:.1f}/5',
-                'label': 'Average rating',
-            })
-
-    return ticker_items
-
-
 def login_enhanced(request):
     if request.user.is_authenticated:
         return redirect('products:product-list')
 
-    ticker_items = _get_auth_ticker_items()
 
     if request.method == 'POST':
         username_or_email = request.POST.get('username_or_email', '').strip()
@@ -668,7 +632,7 @@ def login_enhanced(request):
 
         if not username_or_email or not password:
             messages.error(request, "Both email/username and password are required.")
-            return render(request, 'auth/login_enhanced.html', {'auth_ticker_items': ticker_items})
+            return render(request, 'auth/login_enhanced.html')
 
         try:
             user_obj = User.objects.filter(email__iexact=username_or_email).first()
@@ -678,7 +642,7 @@ def login_enhanced(request):
                 user = authenticate(request, username=username_or_email, password=password)
         except Exception as e:
             messages.error(request, f"Login error: {str(e)}")
-            return render(request, 'auth/login_enhanced.html', {'auth_ticker_items': ticker_items})
+            return render(request, 'auth/login_enhanced.html')
 
         if user is not None:
             login(request, user)
@@ -691,7 +655,7 @@ def login_enhanced(request):
         else:
             messages.error(request, "Invalid email/username or password.")
 
-    return render(request, 'auth/login_enhanced.html', {'auth_ticker_items': ticker_items})
+    return render(request, 'auth/login_enhanced.html')
 
 
 from django.contrib.auth.views import PasswordResetView, PasswordResetConfirmView, PasswordResetDoneView
@@ -736,7 +700,6 @@ def register_enhanced(request):
     if request.user.is_authenticated:
         return redirect('products:product-list')
 
-    ticker_items = _get_auth_ticker_items()
 
     if request.method == 'POST':
         first_name = request.POST.get('first_name', '').strip()
@@ -748,22 +711,22 @@ def register_enhanced(request):
 
         if not username or len(username) < 3:
             messages.error(request, "❌ Username must be at least 3 characters.")
-            return render(request, 'auth/register_enhanced.html', {'auth_ticker_items': ticker_items})
+            return render(request, 'auth/register_enhanced.html')
         if not email:
             messages.error(request, "❌ Email is required.")
-            return render(request, 'auth/register_enhanced.html', {'auth_ticker_items': ticker_items})
+            return render(request, 'auth/register_enhanced.html')
         if User.objects.filter(email__iexact=email).exists():
             messages.error(request, "❌ Email already registered.")
-            return render(request, 'auth/register_enhanced.html', {'auth_ticker_items': ticker_items})
+            return render(request, 'auth/register_enhanced.html')
         if User.objects.filter(username=username).exists():
             messages.error(request, "❌ Username already taken.")
-            return render(request, 'auth/register_enhanced.html', {'auth_ticker_items': ticker_items})
+            return render(request, 'auth/register_enhanced.html')
         if len(password) < 8:
             messages.error(request, "❌ Password must be at least 8 characters.")
-            return render(request, 'auth/register_enhanced.html', {'auth_ticker_items': ticker_items})
+            return render(request, 'auth/register_enhanced.html')
         if password != password_confirm:
             messages.error(request, "❌ Passwords do not match.")
-            return render(request, 'auth/register_enhanced.html', {'auth_ticker_items': ticker_items})
+            return render(request, 'auth/register_enhanced.html')
 
         user = User.objects.create_user(username=username, email=email, password=password)
         user.first_name = first_name
@@ -774,7 +737,7 @@ def register_enhanced(request):
         return redirect('products:login')
 
     referrer = referrals.referrer_from_code(request.session.get(referrals.SESSION_KEY, ''))
-    return render(request, 'auth/register_enhanced.html', {'auth_ticker_items': ticker_items, 'referrer': referrer})
+    return render(request, 'auth/register_enhanced.html', {'referrer': referrer})
 
 
 def referral_landing(request, code):
@@ -1781,10 +1744,23 @@ def contact_us(request):
     })
 
 
+COMMON_QUESTIONS = [
+    ('How does bargaining work?', 'Open a product and tap "Price it". Move the slider or type what you want to say. Madam Risi has a secret lowest price. When she agrees, that price is yours for 24 hours.'),
+    ('How much is delivery?', 'It is free across Nigeria. It takes 2 to 5 business days. Lagos orders can arrive in 24 to 48 hours.'),
+    ('How can I pay?', 'By card, bank transfer or USSD through Paystack, from your RedCart wallet, or in cash when the parcel arrives.'),
+    ('When does the seller get my money?', 'After you say the order arrived. Until then it is held, and you can report a problem from your orders page.'),
+    ('Can I return something?', 'Yes, within 14 days, if it is unused and still in its packaging. Your money comes back 5 to 7 business days after we receive it.'),
+    ('Where is my order?', 'Sign in, open Orders and tap "Track order". You will see each step and the day it should arrive.'),
+    ('Will RedCart ever ask for my PIN or OTP?', 'Never. Not by phone, SMS, WhatsApp or email. If someone does, it is not us.'),
+]
+
+
 def faq(request):
     from .models import FAQ
     faqs = FAQ.objects.filter(is_active=True).order_by('order')
-    categories = set(faq.category for faq in faqs)
+    if not faqs:  # a new shop has none in the database yet
+        return render(request, 'faq.html', {'faqs': [{'question': q, 'answer': a} for q, a in COMMON_QUESTIONS]})
+    categories = sorted({faq.category for faq in faqs})
     category = request.GET.get('category')
     if category:
         faqs = faqs.filter(category=category)
@@ -2007,6 +1983,7 @@ def wallet(request):
     wallet, _ = Wallet.objects.get_or_create(user=request.user)
     return render(request, 'account/wallet.html', {
         'wallet': wallet,
+        'transactions': wallet.transactions.order_by('-created_at')[:10],
         'paystack_public_key': getattr(settings, 'PAYSTACK_PUBLIC_KEY', ''),
         'user_email': request.user.email,
     })
@@ -2333,13 +2310,14 @@ def preview_email_password_reset(request):
 # ============ NEW PAGES ============
 
 def blog_page(request):
-    articles = [
-        {'id': 1, 'title': 'Top 10 Shopping Tips for Smart Buyers', 'excerpt': 'Learn how to shop smarter and save more with these proven strategies...', 'date': '2024-04-15', 'author': 'Sarah Johnson', 'category': 'Shopping Tips', 'image_emoji': '💡', 'slug': 'top-10-shopping-tips'},
-        {'id': 2, 'title': 'How to Choose the Right Product', 'excerpt': 'A comprehensive guide to selecting products that match your needs and budget...', 'date': '2024-04-10', 'author': 'Michael Smith', 'category': 'Buying Guide', 'image_emoji': '🛍️', 'slug': 'how-to-choose-product'},
-        {'id': 3, 'title': 'The Benefits of Free Shipping', 'excerpt': 'Discover why free shipping saves you money and improves your shopping experience...', 'date': '2024-04-05', 'author': 'Emma Wilson', 'category': 'Promotions', 'image_emoji': '🚚', 'slug': 'benefits-free-shipping'},
-        {'id': 4, 'title': 'Seasonal Sales Guide', 'excerpt': 'Plan your purchases around our biggest sales events of the year...', 'date': '2024-03-28', 'author': 'Alex Brown', 'category': 'Deals', 'image_emoji': '🎉', 'slug': 'seasonal-sales-guide'},
-    ]
-    return render(request, 'blog.html', {'articles': articles, 'total_articles': len(articles)})
+    return render(request, 'blog.html', {'articles': ARTICLES})
+
+
+def article_page(request, slug):
+    article = by_slug(slug)
+    if article is None:
+        raise Http404('No such article')
+    return render(request, 'article.html', {'article': article, 'more': [a for a in ARTICLES if a is not article][:2]})
 
 
 def reviews_page(request):
@@ -2576,35 +2554,14 @@ def wishlist_page(request):
         message = 'Your wishlist is empty. Start adding products!'
     return render(request, 'wishlist.html', {
         'wishlist_items': wishlist_items,
+        'wishlisted_ids': [item.product_id for item in wishlist_items],
         'total_wishlist': wishlist_items.count(),
         'message': message,
     })
 
 
 def about_page(request):
-    company_info = {
-        'name': 'RedCart', 'tagline': 'Shop Smart, Live Better',
-        'description': 'Your trusted online marketplace for quality products at unbeatable prices.',
-        'founded': '2020', 'email': 'afolabiprosper329@gmail.com',
-        'phone': '+234 (0) 801 234 5678',
-        'locations': [
-            {'city': 'Lagos', 'address': '123 Commercial Avenue, Victoria Island'},
-            {'city': 'Abuja', 'address': '45 Business Park, Central Business District'},
-        ]
-    }
-    stats = {
-        'products': Product.objects.count(),
-        'users': User.objects.count(),
-        'orders': Order.objects.filter(status='delivered').count(),
-        'countries': 1,
-    }
-    team_members = [
-        {'name': 'John Afolabi', 'role': 'Founder & CEO', 'bio': 'Visionary leader with 15+ years in e-commerce', 'emoji': '👨‍💼'},
-        {'name': 'Sarah Johnson', 'role': 'Head of Operations', 'bio': 'Ensuring smooth operations and customer satisfaction', 'emoji': '👩‍💼'},
-        {'name': 'Michael Smith', 'role': 'Lead Developer', 'bio': 'Building the technology that powers RedCart', 'emoji': '👨‍💻'},
-        {'name': 'Emma Wilson', 'role': 'Customer Success', 'bio': 'Making sure every customer gets the best experience', 'emoji': '👩‍💼'},
-    ]
-    return render(request, 'about.html', {'company': company_info, 'stats': stats, 'team': team_members})
+    return render(request, 'about.html', {'stats': {'products': Product.objects.count()}})
 
 
 # ============ LEGAL PAGES & CATEGORY PAGES ============

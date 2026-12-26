@@ -693,7 +693,7 @@ def _classify_message_intent(message):
 
 SITE_KNOWLEDGE = {
     'shipping': "Standard delivery within Nigeria takes 2-5 business days. Lagos same-city orders may arrive within 24-48 hours.",
-    'returns': "Items can be returned within 7 days of delivery if unused and in original packaging. Refunds are processed within 5-10 business days.",
+    'returns': "Items can be returned within 14 days of delivery if unused and in original packaging. Refunds are processed within 5-7 business days.",
     'payment': "We accept card payments, bank transfer, and pay-on-delivery in select areas.",
     'tracking': "Once shipped, you'll receive a tracking number by email. You can also check order status in your account under 'My Orders'.",
     'warranty': "Electronics carry the manufacturer's standard warranty; check the product page for specific terms.",

@@ -124,17 +124,17 @@
   @media (min-width: 768px) {
     .ot-steps li { flex-direction: column; }
     .ot-steps li:not(:last-child)::after { content: ''; position: absolute; top: 19px; left: 48px; right: 8px; height: 3px; border-radius: 2px; background: var(--sf-border); }
-    .ot-steps li.is-done:not(:last-child)::after { background: #12b76a; }
+    .ot-steps li.is-done:not(:last-child)::after { background: var(--sf-success); }
   }
   .ot-dot { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; flex-shrink: 0; background: var(--sf-surface-2); border: 2px solid var(--sf-border); }
   .ot-dot i { color: var(--sf-muted) !important; font-size: 1.05rem; }
-  .is-done .ot-dot { background: #12b76a; border-color: #12b76a; }
+  .is-done .ot-dot { background: var(--sf-success); border-color: var(--sf-success); }
   .is-done .ot-dot i { color: #fff !important; }
   .is-current .ot-dot { background: var(--sf-brand-soft); border-color: var(--sf-brand); }
   .is-current .ot-dot i { color: var(--sf-brand) !important; }
   .ot-steps strong { display: block; font-size: .92rem; color: var(--sf-text) !important; }
   .ot-steps li:not(.is-done):not(.is-current) strong { color: var(--sf-muted) !important; }
-  .ot-steps small { font-size: .8rem; color: var(--sf-muted) !important; }
+  .ot-steps small { font-size: .9rem; color: var(--sf-muted) !important; }
   .ot-stopped { display: flex; gap: .85rem; align-items: flex-start; }
   .ot-stopped > i { font-size: 1.6rem; color: var(--sf-brand) !important; }
   .ot-stopped strong { display: block; color: var(--sf-text) !important; }
@@ -152,7 +152,7 @@
   .ot-item-info a:hover { color: var(--sf-brand) !important; }
   .ot-item-info small { color: var(--sf-muted) !important; }
   .ot-items strong { color: var(--sf-text) !important; white-space: nowrap; }
-  .ot-review { margin: 1rem 0 0; font-size: .88rem; color: var(--sf-muted) !important; }
+  .ot-review { margin: 1rem 0 0; font-size: .9rem; color: var(--sf-muted) !important; }
   .ot-review i { color: var(--sf-star) !important; }
 
   .ot-side { display: grid; gap: 1rem; }
@@ -167,7 +167,7 @@
   .ot-totals .ot-green { color: var(--sf-success) !important; }
   .ot-totals .ot-total { padding-top: .6rem; border-top: 1px solid var(--sf-border); font-weight: 700; color: var(--sf-text) !important; font-size: 1rem; }
   .ot-paid { display: flex; flex-wrap: wrap; gap: .4rem; margin: .9rem 0 0; }
-  .ot-help { display: flex; gap: .6rem; align-items: center; padding: .55rem 0; font-size: .88rem; color: var(--sf-text-2) !important; text-decoration: none; border-top: 1px solid var(--sf-border); }
+  .ot-help { display: flex; gap: .6rem; align-items: center; padding: .55rem 0; font-size: .9rem; color: var(--sf-text-2) !important; text-decoration: none; border-top: 1px solid var(--sf-border); }
   .ot-help:first-of-type { border-top: 0; padding-top: 0; }
   .ot-help:hover { color: var(--sf-brand) !important; }
   .ot-help i { color: var(--sf-muted) !important; }

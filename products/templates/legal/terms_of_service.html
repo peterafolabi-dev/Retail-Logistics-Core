@@ -1,142 +1,87 @@
 {% extends 'base.html' %}
-{% load static %}
-
-{% block title %}Terms of Service - RedCart{% endblock %}
-
+{% block title %}Terms of Service | RedCart{% endblock %}
 {% block content %}
-<div class="container py-5">
-  <div class="row justify-content-center">
-    <div class="col-lg-10">
-      <div class="card border-0 shadow-sm rounded-4 p-5 theme-card">
-        <h1 class="fw-bold mb-4">Terms of Service</h1>
-        <p class="text-muted mb-4">Last updated: May 11, 2026</p>
-
-        <div class="mb-4">
-          <h4 class="fw-semibold mb-3">1. Acceptance of Terms</h4>
-          <p>By accessing or using RedCart, you agree to be bound by these Terms of Service. If you disagree with any part, please do not use our service.</p>
-        </div>
-
-        <div class="mb-4">
-          <h4 class="fw-semibold mb-3">2. Account Registration</h4>
-          <p>To make purchases, you must create an account. You are responsible for:</p>
-          <ul>
-            <li>Maintaining the confidentiality of your password</li>
-            <li>All activities that occur under your account</li>
-            <li>Providing accurate and complete information</li>
-            <li>Notifying us of any unauthorized use of your account</li>
-          </ul>
-          <p>We reserve the right to suspend or terminate accounts that violate these terms.</p>
-        </div>
-
-        <div class="mb-4">
-          <h4 class="fw-semibold mb-3">3. Products and Pricing</h4>
-          <p>We strive to display accurate product information and pricing. However, we reserve the right to:</p>
-          <ul>
-            <li>Change prices without notice</li>
-            <li>Discontinue products at any time</li>
-            <li>Correct errors in product descriptions or pricing</li>
-            <li>Limit quantities of products purchased</li>
-          </ul>
-        </div>
-
-        <div class="mb-4">
-          <h4 class="fw-semibold mb-3">4. Orders and Payments</h4>
-          <p>All orders are subject to acceptance. We reserve the right to refuse or cancel any order for reasons including:</p>
-          <ul>
-            <li>Product availability</li>
-            <li>Payment authorization issues</li>
-            <li>Suspected fraud or suspicious activity</li>
-            <li>Pricing errors</li>
-          </ul>
-          <p>Payment is processed securely through Paystack. We do not store payment information.</p>
-        </div>
-
-        <div class="mb-4">
-          <h4 class="fw-semibold mb-3">5. Shipping and Delivery</h4>
-          <p>We offer free shipping nationwide. Delivery times are estimates and not guaranteed. We are not responsible for:</p>
-          <ul>
-            <li>Delays caused by shipping carriers</li>
-            <li>Incorrect shipping addresses provided by customer</li>
-            <li>Lost or stolen packages after delivery confirmation</li>
-          </ul>
-        </div>
-
-        <div class="mb-4">
-          <h4 class="fw-semibold mb-3">6. Returns and Refunds</h4>
-          <p>We offer a 14-day return policy for unused items in original packaging. Conditions:</p>
-          <ul>
-            <li>Items must be unused and in original condition</li>
-            <li>Original packaging must be intact</li>
-            <li>Customer pays return shipping unless item is defective</li>
-            <li>Refunds processed within 5-7 business days after receipt</li>
-          </ul>
-          <p>To initiate a return, contact our support team within 14 days of delivery.</p>
-        </div>
-
-        <div class="mb-4">
-          <h4 class="fw-semibold mb-3">7. Flash Sales and Promotions</h4>
-          <p>Flash sale prices are valid while timer is active. We reserve the right to:</p>
-          <ul>
-            <li>End flash sales early without notice</li>
-            <li>Limit quantities during promotions</li>
-            <li>Exclude certain products from promotions</li>
-          </ul>
-        </div>
-
-        <div class="mb-4">
-          <h4 class="fw-semibold mb-3">8. Coupons and Discount Codes</h4>
-          <p>Coupon codes are subject to terms and conditions including:</p>
-          <ul>
-            <li>One coupon per order</li>
-            <li>Cannot be combined with other offers</li>
-            <li>Expiration dates apply</li>
-            <li>Not valid on sale items (unless specified)</li>
-          </ul>
-        </div>
-
-        <div class="mb-4">
-          <h4 class="fw-semibold mb-3">9. User Conduct</h4>
-          <p>You agree not to:</p>
-          <ul>
-            <li>Use the site for any illegal purpose</li>
-            <li>Attempt to gain unauthorized access to our systems</li>
-            <li>Upload malicious code or viruses</li>
-            <li>Harass, abuse, or harm others</li>
-            <li>Impersonate any person or entity</li>
-          </ul>
-        </div>
-
-        <div class="mb-4">
-          <h4 class="fw-semibold mb-3">10. Intellectual Property</h4>
-          <p>All content on RedCart including logos, images, text, and designs are our property and protected by copyright laws. You may not reproduce, distribute, or create derivative works without permission.</p>
-        </div>
-
-        <div class="mb-4">
-          <h4 class="fw-semibold mb-3">11. Limitation of Liability</h4>
-          <p>RedCart shall not be liable for any indirect, incidental, or consequential damages arising from your use of our service. Our total liability is limited to the amount you paid for the product.</p>
-        </div>
-
-        <div class="mb-4">
-          <h4 class="fw-semibold mb-3">12. Changes to Terms</h4>
-          <p>We may modify these Terms at any time. Continued use of RedCart constitutes acceptance of the modified Terms. Material changes will be notified via email.</p>
-        </div>
-
-        <div class="mb-4">
-          <h4 class="fw-semibold mb-3">13. Governing Law</h4>
-          <p>These Terms shall be governed by and construed in accordance with the laws of Nigeria.</p>
-        </div>
-
-        <div class="mb-4">
-          <h4 class="fw-semibold mb-3">14. Contact Information</h4>
-          <p>Questions about these Terms should be sent to:</p>
-          <p><strong>Email:</strong> afolabiprosper329@gmail.com</p>
-          <p><strong>Phone:</strong> +234 (0) 801 234 5678</p>
-        </div>
-
-        <hr class="my-4">
-        <p class="text-muted small">Thank you for shopping with RedCart!</p>
-      </div>
-    </div>
-  </div>
-</div>
+<article class="doc">
+  <h1>Terms of Service</h1>
+  <p>Last updated: May 11, 2026</p>
+  <h2>1. Acceptance of Terms</h2>
+  <p>By accessing or using RedCart, you agree to be bound by these Terms of Service. If you disagree with any part, please do not use our service.</p>
+  <h2>2. Account Registration</h2>
+  <p>To make purchases, you must create an account. You are responsible for:</p>
+  <ul>
+  <li>Maintaining the confidentiality of your password</li>
+  <li>All activities that occur under your account</li>
+  <li>Providing accurate and complete information</li>
+  <li>Notifying us of any unauthorized use of your account</li>
+  </ul>
+  <p>We reserve the right to suspend or terminate accounts that violate these terms.</p>
+  <h2>3. Products and Pricing</h2>
+  <p>We strive to display accurate product information and pricing. However, we reserve the right to:</p>
+  <ul>
+  <li>Change prices without notice</li>
+  <li>Discontinue products at any time</li>
+  <li>Correct errors in product descriptions or pricing</li>
+  <li>Limit quantities of products purchased</li>
+  </ul>
+  <h2>4. Orders and Payments</h2>
+  <p>All orders are subject to acceptance. We reserve the right to refuse or cancel any order for reasons including:</p>
+  <ul>
+  <li>Product availability</li>
+  <li>Payment authorization issues</li>
+  <li>Suspected fraud or suspicious activity</li>
+  <li>Pricing errors</li>
+  </ul>
+  <p>Payment is processed securely through Paystack. We do not store payment information.</p>
+  <h2>5. Shipping and Delivery</h2>
+  <p>We offer free shipping nationwide. Delivery times are estimates and not guaranteed. We are not responsible for:</p>
+  <ul>
+  <li>Delays caused by shipping carriers</li>
+  <li>Incorrect shipping addresses provided by customer</li>
+  <li>Lost or stolen packages after delivery confirmation</li>
+  </ul>
+  <h2>6. Returns and Refunds</h2>
+  <p>We offer a 14-day return policy for unused items in original packaging. Conditions:</p>
+  <ul>
+  <li>Items must be unused and in original condition</li>
+  <li>Original packaging must be intact</li>
+  <li>Customer pays return shipping unless item is defective</li>
+  <li>Refunds processed within 5-7 business days after receipt</li>
+  </ul>
+  <p>To initiate a return, contact our support team within 14 days of delivery.</p>
+  <h2>7. Flash Sales and Promotions</h2>
+  <p>Flash sale prices are valid while timer is active. We reserve the right to:</p>
+  <ul>
+  <li>End flash sales early without notice</li>
+  <li>Limit quantities during promotions</li>
+  <li>Exclude certain products from promotions</li>
+  </ul>
+  <h2>8. Coupons and Discount Codes</h2>
+  <p>Coupon codes are subject to terms and conditions including:</p>
+  <ul>
+  <li>One coupon per order</li>
+  <li>Cannot be combined with other offers</li>
+  <li>Expiration dates apply</li>
+  <li>Not valid on sale items (unless specified)</li>
+  </ul>
+  <h2>9. User Conduct</h2>
+  <p>You agree not to:</p>
+  <ul>
+  <li>Use the site for any illegal purpose</li>
+  <li>Attempt to gain unauthorized access to our systems</li>
+  <li>Upload malicious code or viruses</li>
+  <li>Harass, abuse, or harm others</li>
+  <li>Impersonate any person or entity</li>
+  </ul>
+  <h2>10. Intellectual Property</h2>
+  <p>All content on RedCart including logos, images, text, and designs are our property and protected by copyright laws. You may not reproduce, distribute, or create derivative works without permission.</p>
+  <h2>11. Limitation of Liability</h2>
+  <p>RedCart shall not be liable for any indirect, incidental, or consequential damages arising from your use of our service. Our total liability is limited to the amount you paid for the product.</p>
+  <h2>12. Changes to Terms</h2>
+  <p>We may modify these Terms at any time. Continued use of RedCart constitutes acceptance of the modified Terms. Material changes will be notified via email.</p>
+  <h2>13. Governing Law</h2>
+  <p>These Terms shall be governed by and construed in accordance with the laws of Nigeria.</p>
+  <h2>14. Contact Information</h2>
+  <p>Questions about these Terms should be sent to:</p>
+  <p><strong>Email:</strong> afolabiprosper329@gmail.com</p>
+</article>
 {% endblock %}

@@ -15,16 +15,16 @@
      ═══════════════════════════════════════════════ */
 
   .rc {
-    --rc-line: rgba(128, 128, 128, 0.14);
-    --rc-line-soft: rgba(128, 128, 128, 0.08);
-    --rc-fill: rgba(128, 128, 128, 0.05);
-    --rc-good: #1a8a3c;
-    --rc-warn: #a06b00;
-    --rc-radius: 14px;
+    --rc-line: var(--sf-border);
+    --rc-line-soft: var(--sf-border);
+    --rc-fill: var(--sf-surface-2);
+    --rc-good: var(--sf-success);
+    --rc-warn: var(--sf-warning);
+    --rc-radius: var(--sf-radius);
   }
   [data-theme="dark"] .rc {
-    --rc-good: #4cd97a;
-    --rc-warn: #f8b400;
+    --rc-good: var(--sf-success);
+    --rc-warn: var(--sf-warning);
   }
 
   /* ── Header ── */
@@ -44,9 +44,9 @@
     margin: 0;
   }
   .rc-count {
-    font-size: 0.85rem;
+    font-size: .9rem;
     color: var(--text-color);
-    opacity: 0.5;
+    color: var(--sf-muted);
   }
 
   /* ── Panels ── */
@@ -72,7 +72,7 @@
     border-top: 1px solid var(--rc-line-soft);
   }
   .rc-item:first-child { border-top: none; }
-  .rc-item.is-busy { opacity: 0.5; pointer-events: none; }
+  .rc-item.is-busy { opacity: .5; pointer-events: none; }
   .rc-item.is-leaving {
     opacity: 0;
     transform: translateX(-12px);
@@ -100,10 +100,10 @@
   }
   .rc-name:hover { color: var(--main-color) !important; }
   .rc-desc {
-    font-size: 0.78rem;
+    font-size: .9rem;
     line-height: 1.45;
     color: var(--text-color);
-    opacity: 0.45;
+    color: var(--sf-muted);
     margin: 4px 0 0;
     display: -webkit-box;
     -webkit-line-clamp: 2;
@@ -125,7 +125,7 @@
   .rc-item[data-sale="1"] .rc-unit-now { color: var(--main-color); }
   .rc-unit-was {
     display: block;
-    font-size: 0.75rem;
+    font-size: .9rem;
     text-decoration: line-through;
     color: var(--text-color);
     opacity: 0.35;
@@ -145,21 +145,21 @@
   /* ── Tags ── */
   .rc-tag {
     display: inline-block;
-    font-size: 0.66rem;
+    font-size: .9rem;
     font-weight: 700;
     padding: 2px 9px;
     border-radius: 999px;
     margin-top: 6px;
   }
   .rc-tag-sale {
-    background: rgba(255, 71, 71, 0.1);
+    background: var(--sf-brand-soft);
     color: var(--main-color);
-    border: 1px solid rgba(255, 71, 71, 0.22);
+    border: 1px solid var(--sf-brand-soft);
   }
   .rc-tag-off {
-    background: rgba(248, 180, 0, 0.1);
+    background: var(--sf-warning-soft);
     color: var(--rc-warn);
-    border: 1px solid rgba(248, 180, 0, 0.22);
+    border: 1px solid var(--sf-warning-soft);
     margin-left: 4px;
   }
 
@@ -186,7 +186,7 @@
     cursor: pointer;
     transition: background 0.15s, opacity 0.15s;
   }
-  .rc-step:hover:not(:disabled) { background: rgba(128, 128, 128, 0.14); }
+  .rc-step:hover:not(:disabled) { background: var(--sf-surface-2); }
   .rc-step:disabled { opacity: 0.28; cursor: not-allowed; }
   .rc-qty input {
     width: 40px;
@@ -197,7 +197,7 @@
     background: transparent;
     color: var(--text-color);
     text-align: center;
-    font-size: 0.88rem;
+    font-size: .9rem;
     font-weight: 700;
     outline: none;
     -moz-appearance: textfield;
@@ -211,10 +211,10 @@
     border: none;
     padding: 0;
     margin-left: 0.85rem;
-    font-size: 0.76rem;
+    font-size: .9rem;
     font-weight: 600;
     color: var(--text-color);
-    opacity: 0.4;
+    color: var(--sf-muted);
     cursor: pointer;
     text-decoration: underline;
     text-underline-offset: 3px;
@@ -229,7 +229,7 @@
     border-top: 1px dashed var(--rc-line);
   }
   .rc-coupon-label {
-    font-size: 0.85rem;
+    font-size: .9rem;
     font-weight: 600;
     color: var(--text-color);
     margin-bottom: 0.6rem;
@@ -243,7 +243,7 @@
     color: var(--text-color);
     border-radius: 9px;
     padding: 0.55rem 0.85rem;
-    font-size: 0.88rem;
+    font-size: .9rem;
     text-transform: uppercase;
     letter-spacing: 0.04em;
     outline: none;
@@ -256,14 +256,14 @@
     border: none;
     border-radius: 9px;
     font-weight: 700;
-    font-size: 0.85rem;
+    font-size: .9rem;
     padding: 0.55rem 1.4rem;
     cursor: pointer;
     transition: opacity 0.2s;
   }
   .rc-coupon-btn:hover:not(:disabled) { opacity: 0.85; }
-  .rc-coupon-btn:disabled { opacity: 0.5; cursor: wait; }
-  .rc-msg { font-size: 0.8rem; margin-top: 0.6rem; }
+  .rc-coupon-btn:disabled { color: var(--sf-muted); cursor: wait; }
+  .rc-msg { font-size: .9rem; margin-top: 0.6rem; }
   .rc-msg-ok { color: var(--rc-good); }
   .rc-msg-err { color: var(--main-color); }
 
@@ -273,11 +273,11 @@
     justify-content: space-between;
     gap: 1rem;
     flex-wrap: wrap;
-    background: rgba(40, 167, 69, 0.07);
-    border: 1px solid rgba(40, 167, 69, 0.2);
+    background: var(--sf-success-soft);
+    border: 1px solid var(--sf-success-soft);
     border-radius: 9px;
     padding: 0.6rem 0.9rem;
-    font-size: 0.82rem;
+    font-size: .9rem;
     color: var(--rc-good);
     margin-top: 0.7rem;
   }
@@ -286,8 +286,8 @@
     border: none;
     padding: 0;
     color: inherit;
-    opacity: 0.7;
-    font-size: 0.78rem;
+    color: var(--sf-muted);
+    font-size: .9rem;
     text-decoration: underline;
     text-underline-offset: 3px;
     cursor: pointer;
@@ -306,20 +306,20 @@
     align-items: baseline;
     gap: 1rem;
     padding: 0.42rem 0;
-    font-size: 0.88rem;
+    font-size: .9rem;
   }
-  .rc-row dt { color: var(--text-color); opacity: 0.55; font-weight: 400; margin: 0; }
+  .rc-row dt { color: var(--text-color); color: var(--sf-muted); font-weight: 400; margin: 0; }
   .rc-row dd { color: var(--text-color); font-weight: 600; margin: 0; font-variant-numeric: tabular-nums; }
   .rc-row dd.rc-good { color: var(--rc-good); font-weight: 700; }
   .rc-rule { border: none; border-top: 1px solid var(--rc-line); margin: 0.8rem 0; }
   .rc-grand dt, .rc-grand dd { font-weight: 800; font-size: 1.12rem; opacity: 1; }
 
   .rc-note {
-    background: rgba(248, 180, 0, 0.07);
-    border: 1px solid rgba(248, 180, 0, 0.22);
+    background: var(--sf-warning-soft);
+    border: 1px solid var(--sf-warning-soft);
     border-radius: 9px;
     padding: 0.6rem 0.85rem;
-    font-size: 0.78rem;
+    font-size: .9rem;
     line-height: 1.45;
     color: var(--rc-warn);
     margin-top: 1rem;
@@ -348,7 +348,7 @@
     background: transparent;
     color: var(--text-color) !important;
     font-weight: 600;
-    font-size: 0.88rem;
+    font-size: .9rem;
     padding: 11px;
     margin-top: 0.6rem;
     border-radius: 10px;
@@ -356,7 +356,7 @@
     border: 1px solid var(--rc-line);
     transition: background 0.2s, border-color 0.2s;
   }
-  .rc-continue:hover { background: var(--rc-fill); border-color: rgba(128, 128, 128, 0.32); }
+  .rc-continue:hover { background: var(--rc-fill); border-color: var(--sf-surface-2); }
 
   .rc-trust {
     display: flex;
@@ -366,9 +366,9 @@
     margin-top: 1.1rem;
     padding-top: 1.1rem;
     border-top: 1px solid var(--rc-line-soft);
-    font-size: 0.72rem;
+    font-size: .9rem;
     color: var(--text-color);
-    opacity: 0.42;
+    color: var(--sf-muted);
   }
   .rc-trust span { display: inline-flex; align-items: center; gap: 5px; }
 
@@ -389,7 +389,7 @@
     border-radius: 10px;
     background: var(--rc-fill);
     color: var(--text-color);
-    font-size: 0.78rem;
+    font-size: .9rem;
     line-height: 1.3;
   }
   .rc-prompt i { color: var(--main-color); font-size: 1rem; }
@@ -403,7 +403,7 @@
     font: inherit;
     transition: border-color 0.15s, background 0.15s;
   }
-  .rc-prompt-action:hover { border-color: var(--main-color); background: rgba(128, 128, 128, 0.1); }
+  .rc-prompt-action:hover { border-color: var(--main-color); background: var(--sf-surface-2); }
   .rc-wheel-result { grid-column: 1 / -1; margin: -0.15rem 0 0; }
   @media (max-width: 575px) { .rc-prompts { grid-template-columns: 1fr; } }
 
@@ -420,7 +420,7 @@
     color: var(--text-color);
     margin: 1rem 0 0.35rem;
   }
-  .rc-empty p { font-size: 0.88rem; color: var(--text-color); opacity: 0.45; margin-bottom: 1.6rem; }
+  .rc-empty p { font-size: .9rem; color: var(--text-color); color: var(--sf-muted); margin-bottom: 1.6rem; }
 
   /* ── Toast ── */
   .rc-toast {
@@ -430,7 +430,7 @@
     transform: translate(-50%, 140%);
     background: var(--text-color);
     color: var(--card-bg);
-    font-size: 0.82rem;
+    font-size: .9rem;
     font-weight: 600;
     padding: 0.65rem 1.15rem;
     border-radius: 999px;
@@ -454,7 +454,7 @@
     z-index: 1040;
   }
   .rc-bar strong { font-size: 1.05rem; color: var(--text-color); font-variant-numeric: tabular-nums; }
-  .rc-bar small { display: block; font-size: 0.7rem; opacity: 0.5; color: var(--text-color); }
+  .rc-bar small { display: block; font-size: .9rem; color: var(--sf-muted); color: var(--text-color); }
   .rc-bar .rc-checkout { width: auto; padding: 11px 22px; }
 
   /* ── Responsive ── */
@@ -466,11 +466,11 @@
   @media (max-width: 575px) {
     .rc-panel { padding: 0.5rem 1.1rem 1.25rem; }
     .rc-item {
-      grid-template-columns: 62px minmax(0, 1fr);
+      grid-template-columns: 62px minmax(0, 1fr) auto;
       grid-template-areas:
-        "img info"
-        "img price"
-        "qty total";
+        "img info  info"
+        "img price price"
+        "qty qty   total";
       gap: 0.5rem 0.9rem;
       align-items: start;
     }
@@ -490,12 +490,28 @@
     outline-offset: 2px;
     border-radius: 4px;
   }
+
+  .rc-toast:not(.is-up) { visibility: hidden; }
+  .rc-step { width: 44px; height: 44px; font-size: 1.2rem; }
+  .rc-qty input { height: 44px; font-size: 1rem; }
+  .rc-drop { min-height: 44px; }
+  .rc-qty { border-radius: var(--sf-radius-sm); }
+  .rc-bar .rc-checkout { width: auto; min-height: 50px; padding: 0 1.4rem; }
+  /* same headings, buttons and prices as the rest of the shop */
+  .rc-title { font-size: clamp(2rem, 5vw, 2.8rem); letter-spacing: 0; }
+  .rc-summary { background: var(--sf-surface-2); border-color: transparent; top: 140px; }
+  .rc-summary-title { font-size: 1.55rem; margin: 0 0 1rem; }
+  .rc-name { font-size: 1.05rem; font-weight: 600; }
+  .rc-grand dd, .rc-bar strong { font: 400 1.7rem/1 "Bagel Fat One", sans-serif; }
+  .rc-checkout { display: flex; align-items: center; justify-content: center; min-height: 58px; border-radius: var(--sf-radius-sm); background: var(--sf-brand); font: 400 1.3rem/1.1 "Bagel Fat One", sans-serif; }
+  .rc-continue { display: flex; align-items: center; justify-content: center; min-height: 48px; border: 2px solid var(--sf-border); border-radius: var(--sf-radius-sm); color: var(--sf-text) !important; }
+  .rc-trust { display: none; }
 </style>
 
 <div class="rc rc-page">
 
   <div class="rc-head">
-    <h1 class="rc-title">Shopping cart</h1>
+    <h1 class="rc-title">Your cart</h1>
     {% if products %}
       <span class="rc-count" id="rc-count">{{ products|length }} item{{ products|length|pluralize }}</span>
     {% endif %}
@@ -531,14 +547,14 @@
 
           <div class="rc-unit">
             {% if product.bargained %}
-              <span class="rc-unit-now">&#8358;{{ product.cart_price|floatformat:2|intcomma }}</span>
-              <span class="rc-unit-was">&#8358;{{ product.price|floatformat:2|intcomma }}</span>
+              <span class="rc-unit-now">&#8358;{{ product.cart_price|floatformat:0|intcomma }}</span>
+              <span class="rc-unit-was">&#8358;{{ product.price|floatformat:0|intcomma }}</span>
               <span class="sf-agreed">Agreed price</span>
             {% elif product.has_active_sale %}
-              <span class="rc-unit-now">&#8358;{{ product.sale_price|floatformat:2|intcomma }}</span>
-              <span class="rc-unit-was">&#8358;{{ product.price|floatformat:2|intcomma }}</span>
+              <span class="rc-unit-now">&#8358;{{ product.sale_price|floatformat:0|intcomma }}</span>
+              <span class="rc-unit-was">&#8358;{{ product.price|floatformat:0|intcomma }}</span>
             {% else %}
-              <span class="rc-unit-now">&#8358;{{ product.price|floatformat:2|intcomma }}</span>
+              <span class="rc-unit-now">&#8358;{{ product.price|floatformat:0|intcomma }}</span>
             {% endif %}
           </div>
 
@@ -554,7 +570,7 @@
             <button type="button" class="rc-drop">Remove</button>
           </div>
 
-          <div class="rc-total" data-role="line-total">&#8358;{{ product.total_price|floatformat:2|intcomma }}</div>
+          <div class="rc-total" data-role="line-total">&#8358;{{ product.total_price|floatformat:0|intcomma }}</div>
 
         </div>
         {% endfor %}
@@ -562,7 +578,7 @@
         <div class="rc-prompts" aria-label="Shopping offers">
           <button type="button" class="rc-prompt rc-prompt-action" id="rc-referral" data-link="{{ referral_link }}">
             <i class="bi bi-gift-fill" aria-hidden="true"></i>
-            <span><strong>Invite a friend</strong><br>Earn ₦{{ referral_reward|floatformat:0 }} when they place their first order</span>
+            <span><strong>Invite a friend</strong><br>Earn ₦{{ referral_reward|floatformat:0|intcomma }} when they place their first order</span>
           </button>
           <div class="rc-msg rc-wheel-result" id="rc-prompt-message" role="status" aria-live="polite"></div>
         </div>
@@ -571,7 +587,7 @@
         <div class="rc-coupon">
           {% if coupon_discount > 0 %}
             <div class="rc-applied">
-              <span><strong>{{ coupon_code }}</strong> is applied — you save &#8358;{{ coupon_discount|floatformat:2|intcomma }}</span>
+              <span><strong>{{ coupon_code }}</strong> is applied, you save &#8358;{{ coupon_discount|floatformat:0|intcomma }}</span>
             </div>
           {% else %}
             <p class="rc-coupon-label" style="margin:0"><i class="bi bi-tag"></i> Have a promo code? You can add it at checkout.</p>
@@ -589,7 +605,7 @@
         <dl class="mb-0">
           <div class="rc-row">
             <dt>Subtotal</dt>
-            <dd id="sum-subtotal">&#8358;{{ total|floatformat:2|intcomma }}</dd>
+            <dd id="sum-subtotal">&#8358;{{ total|floatformat:0|intcomma }}</dd>
           </div>
 
           <div class="rc-row" id="sum-savings-row" hidden>
@@ -600,7 +616,7 @@
           {% if coupon_discount > 0 %}
           <div class="rc-row">
             <dt>Coupon ({{ coupon_code }})</dt>
-            <dd class="rc-good" id="sum-coupon">&minus;&#8358;{{ coupon_discount|floatformat:2|intcomma }}</dd>
+            <dd class="rc-good" id="sum-coupon">&minus;&#8358;{{ coupon_discount|floatformat:0|intcomma }}</dd>
           </div>
           {% endif %}
 
@@ -613,12 +629,12 @@
 
           <div class="rc-row rc-grand">
             <dt>Total</dt>
-            <dd id="sum-total" aria-live="polite">&#8358;{{ total_after_coupon|floatformat:2|intcomma }}</dd>
+            <dd id="sum-total" aria-live="polite">&#8358;{{ total_after_coupon|floatformat:0|intcomma }}</dd>
           </div>
         </dl>
 
         <div id="sale-note" class="rc-note" hidden>
-          Flash sale pricing is locked in while the timer runs. Check out before it ends to keep these prices.
+          The flash sale price ends with the timer.
         </div>
 
         <div class="mt-3">
@@ -640,22 +656,13 @@
   <div class="rc-bar">
     <div>
       <small>Total</small>
-      <strong id="bar-total">&#8358;{{ total_after_coupon|floatformat:2|intcomma }}</strong>
+      <strong id="bar-total">&#8358;{{ total_after_coupon|floatformat:0|intcomma }}</strong>
     </div>
     <a href="{% url 'products:checkout' %}" class="rc-checkout">Checkout</a>
   </div>
 
   {% else %}
-  <div class="rc-panel">
-    <div class="rc-empty">
-      <i class="bi bi-bag"></i>
-      <h2>Your cart is empty</h2>
-      <p>Browse the catalogue and add something you like.</p>
-      <a href="{% url 'products:product-list' %}" class="rc-checkout" style="display:inline-block;width:auto;padding:12px 34px">
-        Browse products
-      </a>
-    </div>
-  </div>
+  {% url 'products:product-list' as shop %}{% include 'partials/none.html' with title="Your cart is empty" text="Find something you like and bargain for it." to=shop label="Go to the shop" %}
   {% endif %}
 
   <div class="rc-toast" id="rc-toast" role="status" aria-live="polite"></div>
@@ -678,7 +685,7 @@
 
   var money = new Intl.NumberFormat('en-NG', {
     style: 'currency', currency: 'NGN',
-    minimumFractionDigits: 2, maximumFractionDigits: 2
+    minimumFractionDigits: 0, maximumFractionDigits: 0
   });
   var fmt = function (n) { return money.format(isFinite(n) ? n : 0); };
 

@@ -1,0 +1,11 @@
+{% extends 'base.html' %}
+{# Every page about the customer's own account: same menu, same heading, same width. #}
+{% block content %}
+<div class="acc-layout">
+  {% include 'partials/account_nav.html' %}
+  <div>
+    <header class="pg-head"><div><h1>{% block acc_title %}{% endblock %}</h1>{% block acc_lead %}{% endblock %}</div>{% block acc_action %}{% endblock %}</header>
+    {% block acc %}{% endblock %}
+  </div>
+</div>
+{% endblock %}

@@ -167,9 +167,9 @@ class CartViewTests(TestCase):
 
         response = self.client.get(reverse('account-dashboard'))
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'My Account')
+        self.assertContains(response, 'My account')
         self.assertContains(response, 'Wallet')
-        self.assertContains(response, 'Order History')
+        self.assertContains(response, 'Last orders')
 
     def test_buy_now_sets_cart_directly(self):
         response = self.client.get(reverse('products:buy-now', args=[self.product.id]), follow=True)
@@ -1125,6 +1125,7 @@ class PaystackVerifyTests(TestCase):
         self.assertEqual(Order.objects.count(), 0)
 
 
+@override_settings(GOOGLE_LOGIN=True)
 class LastUsedLoginBadgeTests(TestCase):
     def test_login_page_marks_sign_in_methods_and_reads_server_cookie(self):
         r = self.client.get(reverse('products:login'))
@@ -1215,3 +1216,45 @@ class CheckoutSafetyTests(TestCase):
                 self._checkout('wallet')
         self.assertEqual(Wallet.objects.get(user=self.user).balance, 5000)
         self.assertEqual(Order.objects.count(), 0)
+
+
+class OneShopTests(TestCase):
+    """Pages that used to be empty, undesigned or made up."""
+
+    def test_every_public_page_opens(self):
+        names = ['landing', 'product-list', 'login', 'register', 'password-reset', 'password-reset-done', 'faq', 'about', 'blog',
+                 'reviews', 'contact', 'terms-of-service', 'privacy-policy', 'cookie-policy', 'buyer-protection', 'stay-safe', 'notification-center']
+        for name in names:
+            with self.subTest(name):
+                self.assertEqual(self.client.get(reverse('products:' + name)).status_code, 200)
+
+    def test_every_account_page_uses_the_same_menu(self):
+        self.client.force_login(User.objects.create_user('same', 'same@example.com', 'pw-12345-xyz'))
+        for name in ['account-dashboard', 'profile', 'wallet', 'payment-methods', 'addresses', 'wishlist', 'referrals', 'notification-center', 'my-tickets', 'create-ticket']:
+            with self.subTest(name):
+                self.assertContains(self.client.get(reverse('products:' + name)), 'class="acc-nav"')
+
+    def test_library_sign_in_goes_to_the_shop_sign_in_and_keeps_next(self):
+        r = self.client.get('/accounts/login/?next=/products/wallet/')
+        self.assertRedirects(r, reverse('products:login') + '?next=/products/wallet/', fetch_redirect_response=False)
+
+    def test_questions_show_answers_before_the_database_has_any(self):
+        self.assertContains(self.client.get(reverse('products:faq')), 'How does bargaining work?')
+
+    def test_guides_open_and_unknown_ones_are_not_found(self):
+        from products.articles import ARTICLES
+        for a in ARTICLES:
+            self.assertContains(self.client.get(reverse('products:article', args=[a['slug']])), a['title'])
+        self.assertEqual(self.client.get(reverse('products:article', args=['nope'])).status_code, 404)
+
+    def test_google_button_hides_when_google_is_not_set_up(self):
+        with override_settings(GOOGLE_LOGIN=False):
+            self.assertNotContains(self.client.get(reverse('products:login')), 'Continue with Google')
+        with override_settings(GOOGLE_LOGIN=True):
+            self.assertContains(self.client.get(reverse('products:login')), 'Continue with Google')
+
+    def test_no_invented_people_or_phone_number(self):
+        for name in ['about', 'blog', 'terms-of-service', 'privacy-policy', 'cookie-policy', 'register']:
+            r = self.client.get(reverse('products:' + name))
+            for lie in ['Sarah Johnson', '10K+', '801 234 5678', 'Victoria Island', 'millions']:
+                self.assertNotContains(r, lie)

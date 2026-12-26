@@ -1,0 +1,13 @@
+{% extends 'base.html' %}
+{% block title %}{{ article.title }} | RedCart{% endblock %}
+{% block meta_description %}{{ article.lead }}{% endblock %}
+{% block content %}
+<article class="doc">
+  <nav class="sf-breadcrumb" aria-label="Breadcrumb"><a href="{% url 'products:blog' %}">Buying guides</a></nav>
+  <h1>{{ article.title }}</h1>
+  <p class="lead">{{ article.lead }}</p>
+  {% for heading, text in article.parts %}<h2>{{ heading }}</h2>{{ text|linebreaks }}{% endfor %}
+  <p style="margin-top:2.5rem"><a class="sf-btn sf-btn-primary" href="{% url article.to %}">{{ article.label }}</a></p>
+</article>
+<div class="reads" style="max-width:720px;margin:3rem auto 0">{% for a in more %}<a class="read {% if a.dark %}is-dark{% endif %}" style="--c:{{ a.colour }};min-height:180px" href="{% url 'products:article' a.slug %}"><h2 style="font-size:1.6rem">{{ a.title }}</h2><p>{{ a.minutes }} minute read</p></a>{% endfor %}</div>
+{% endblock %}

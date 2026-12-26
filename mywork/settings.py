@@ -140,6 +140,7 @@ AUTHENTICATION_BACKENDS = [
 
 PASSWORD_RESET_TIMEOUT = 60 * 60 * 24  # reset links expire after 24 hours, as the email says
 
+LOGIN_URL = 'products:login'
 LOGIN_REDIRECT_URL = '/products/'
 LOGOUT_REDIRECT_URL = '/products/'
 
@@ -174,6 +175,9 @@ SOCIALACCOUNT_PROVIDERS = {
         'SCOPE': ['user:email'],
     },
 }
+
+# The Google button only shows when Google sign-in is really set up.
+GOOGLE_LOGIN = bool(SOCIALACCOUNT_PROVIDERS['google']['APP']['client_id'])
 
 FIREBASE_PROJECT_ID = os.environ.get('FIREBASE_PROJECT_ID', '')
 

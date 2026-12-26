@@ -1,73 +1,11 @@
-{% extends 'base.html' %}
+{% extends 'account/shell.html' %}
 {% load humanize %}
-{% block title %}Payment Methods - RedCart{% endblock %}
-
-{% block content %}
-<div class="container my-5">
-  <div class="row">
-    <div class="col-md-10 mx-auto">
-      <h2 class="fw-bold text-gradient mb-4">💳 Payment Methods</h2>
-
-      {% if methods %}
-        <div class="row">
-          {% for method in methods %}
-          <div class="col-md-6 mb-4">
-            <div class="card border-0 shadow-lg rounded-4 p-4 theme-card">
-              <div class="d-flex justify-content-between align-items-start mb-3">
-                <div>
-                  {% if method.payment_type == 'card' %}
-                  <h5 class="fw-bold">💳 {{ method.card_brand|upper }}</h5>
-                  <p class="mb-0 text-muted">••••••••••••{{ method.card_last_four }}</p>
-                  {% elif method.payment_type == 'bank' %}
-                  <h5 class="fw-bold">🏦 {{ method.bank_name }}</h5>
-                  <p class="mb-0 text-muted">{{ method.account_number }}</p>
-                  {% else %}
-                  <h5 class="fw-bold">📱 Digital Wallet</h5>
-                  {% endif %}
-                </div>
-                {% if method.is_default %}
-                <span class="badge bg-danger">Default</span>
-                {% endif %}
-              </div>
-
-              {% if not method.is_active %}
-              <p class="text-muted small mb-3">⚠️ This payment method is inactive</p>
-              {% endif %}
-
-              <p class="small text-muted mb-0">Payment details are managed securely by the payment provider.</p>
-            </div>
-          </div>
-          {% endfor %}
-        </div>
-      {% else %}
-        <div class="text-center py-5">
-          <i class="bi bi-credit-card" style="font-size: 3rem; color: #ccc;"></i>
-          <p class="text-muted mt-3">No payment methods saved yet.</p>
-          <p class="text-muted small">You can add a payment method during checkout.</p>
-        </div>
-      {% endif %}
-
-      {% if wallet %}
-        <div class="card border-0 shadow-lg rounded-4 p-4 mt-4 theme-card">
-          <div class="d-flex justify-content-between align-items-center mb-3">
-            <div>
-              <h5 class="fw-bold">💰 RedCart Wallet</h5>
-              <p class="mb-0 text-muted">Balance: ₦{{ wallet.balance|floatformat:2|intcomma }}</p>
-            </div>
-            <a href="{% url 'products:wallet' %}" class="btn btn-sm btn-primary rounded-pill">Top Up Wallet</a>
-          </div>
-          <p class="small text-muted">Use your wallet balance at checkout for instant payments.</p>
-        </div>
-      {% endif %}
-    </div>
-  </div>
-</div>
-
-<style>
-  .text-gradient {
-    background: linear-gradient(45deg, #d92d20, #d92d20);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-  }
-</style>
+{% block title %}Ways to pay | RedCart{% endblock %}
+{% block acc_title %}Ways to pay{% endblock %}
+{% block acc %}
+<section class="box"><ul class="rows">
+  <li><div class="grow"><a href="{% url 'products:wallet' %}">RedCart wallet</a><small>₦{{ wallet.balance|floatformat:0|intcomma }}</small></div><a class="sf-btn sf-btn-outline sf-btn-sm" href="{% url 'products:wallet' %}">Add money</a></li>
+  {% for m in methods %}<li><div class="grow"><strong>{% if m.payment_type == 'card' %}{{ m.card_brand|title }} card{% elif m.payment_type == 'bank' %}{{ m.bank_name }}{% else %}Digital wallet{% endif %}</strong><small>{% if m.payment_type == 'card' %}Ends in {{ m.card_last_four }}{% elif m.payment_type == 'bank' %}{{ m.account_number }}{% endif %}{% if not m.is_active %} (not active){% endif %}</small></div>{% if m.is_default %}<span class="sf-pill sf-pill-success">Default</span>{% endif %}</li>{% endfor %}
+</ul></section>
+<p class="quiet" style="margin-top:1rem">You can also pay by card, bank transfer, USSD or cash on delivery at checkout. Paystack handles your card, so we never see the number.</p>
 {% endblock %}

@@ -1,34 +1,14 @@
-{% extends 'base.html' %}
+{% extends 'account/shell.html' %}
 {% load humanize %}
 {% block title %}My orders | RedCart{% endblock %}
-
-{% block content %}
-<div class="sf-container sf-page">
-  <nav class="sf-breadcrumb" aria-label="Breadcrumb">
-    <a href="{% url 'products:account-dashboard' %}">My account</a> <i class="bi bi-chevron-right"></i>
-    <span>Orders</span>
-  </nav>
-
-  <div class="acc-layout">
-    {% include 'partials/account_nav.html' with active='orders' %}
-
-    <div>
-      <div class="acc-stats">
-        <a class="sf-panel acc-stat" href="{% url 'products:wallet' %}"><span>Wallet balance</span><strong>₦{{ wallet.balance|floatformat:0|intcomma }}</strong><small>Top up →</small></a>
-        <div class="sf-panel acc-stat"><span>Orders</span><strong>{{ order_count }}</strong><small>All time</small></div>
-        <div class="sf-panel acc-stat"><span>Loyalty points</span><strong>{{ loyalty_points|default:0|intcomma }}</strong><small>From paid orders</small></div>
-        <a class="sf-panel acc-stat" href="{% url 'products:referrals' %}"><span>Invite friends</span><strong><i class="bi bi-gift"></i></strong><small>Earn wallet credit →</small></a>
-      </div>
-
-      <div class="sf-toolbar" style="margin-top:1.5rem">
-        <div><h1>My orders</h1><p>{{ order_count }} order{{ order_count|pluralize }}</p></div>
-      </div>
-
+{% block acc_title %}Orders{% endblock %}
+{% block acc_lead %}{% if order_count %}<p>{{ order_count }} order{{ order_count|pluralize }}{% if loyalty_points %}, {{ loyalty_points|intcomma }} loyalty points{% endif %}</p>{% endif %}{% endblock %}
+{% block acc %}
       {% for order in orders %}
         <article class="sf-panel ord">
           <header class="ord-head">
             <div><span>Order</span><strong>#{{ order.id }}</strong></div>
-            <div><span>Placed</span><strong>{{ order.created_at|date:"M d, Y" }}</strong></div>
+            <div><span>Placed</span><strong>{{ order.created_at|date:"j M Y" }}</strong></div>
             <div><span>Total</span><strong>₦{{ order.total|floatformat:0|intcomma }}</strong></div>
             <div class="ord-badges">
               <span class="sf-pill {% if order.status == 'delivered' %}sf-pill-success{% elif order.status == 'cancelled' %}sf-pill-danger{% else %}sf-pill-warning{% endif %}">{{ order.get_status_display }}</span>
@@ -48,12 +28,12 @@
             </ul>
             <div class="ord-side">
               {% if order.status != 'delivered' and order.status != 'cancelled' %}
-                <p class="ord-eta"><i class="bi bi-truck"></i> Estimated delivery <strong>{{ order.estimated_delivery_date|date:"M d" }}</strong></p>
+                <p class="ord-eta"><i class="bi bi-truck"></i> Should arrive <strong>{{ order.estimated_delivery_date|date:"l j M" }}</strong></p>
               {% endif %}
               {% if order.escrow_is_protected %}
                 <p class="ord-escrow"><i class="bi bi-shield-check"></i> Your payment is held safely until you confirm delivery.</p>
               {% elif order.escrow_status == 'disputed' %}
-                <p class="ord-escrow is-disputed"><i class="bi bi-exclamation-triangle"></i> Dispute open — our team is reviewing it.</p>
+                <p class="ord-escrow is-disputed"><i class="bi bi-exclamation-triangle"></i> Dispute open. We are looking at it.</p>
               {% endif %}
               <div class="ord-actions">
                 <a href="{% url 'products:order-track' order.id %}" class="sf-btn sf-btn-dark sf-btn-sm">Track order</a>
@@ -64,11 +44,11 @@
                 <div class="ord-actions">
                   <form method="post" action="{% url 'products:release-escrow' order.id %}" onsubmit="return confirm('Only confirm once your order has arrived and everything is fine. This releases your payment to the seller and cannot be undone.');">
                     {% csrf_token %}
-                    <button type="submit" class="sf-btn sf-btn-outline sf-btn-sm ord-ok"><i class="bi bi-check2-circle"></i> I received my order</button>
+                    <button type="submit" class="sf-btn sf-btn-outline sf-btn-sm"><i class="bi bi-check2-circle"></i> I received my order</button>
                   </form>
                   <form method="post" action="{% url 'products:dispute-escrow' order.id %}" onsubmit="return confirm('Open a dispute for this order? Our support team will contact you to review it.');">
                     {% csrf_token %}
-                    <button type="submit" class="sf-btn sf-btn-outline sf-btn-sm ord-bad"><i class="bi bi-flag"></i> Report a problem</button>
+                    <button type="submit" class="sf-btn sf-btn-outline sf-btn-sm"><i class="bi bi-flag"></i> Report a problem</button>
                   </form>
                 </div>
               {% endif %}
@@ -76,71 +56,6 @@
           </div>
         </article>
       {% empty %}
-        <div class="sf-panel sf-empty">
-          <i class="bi bi-bag"></i>
-          <h2>No orders yet</h2>
-          <p>When you place an order, you'll be able to track it here.</p>
-          <a href="{% url 'products:product-list' %}" class="sf-btn sf-btn-primary">Start shopping</a>
-        </div>
+        {% url 'products:product-list' as shop %}{% include 'partials/none.html' with title="No orders yet" text="When you buy something you can follow it from here." to=shop label="Go to the shop" %}
       {% endfor %}
-    </div>
-  </div>
-</div>
-
-<style>
-  .acc-layout { display: grid; gap: 24px; grid-template-columns: 1fr; align-items: start; }
-  @media (min-width: 992px) { .acc-layout { grid-template-columns: 250px minmax(0, 1fr); } }
-  .acc-nav { padding: .5rem; display: flex; flex-direction: column; }
-  @media (min-width: 992px) { .acc-nav { position: sticky; top: 130px; } }
-  .acc-user { display: flex; gap: .75rem; align-items: center; padding: .75rem; margin-bottom: .25rem; border-bottom: 1px solid var(--sf-border); }
-  .acc-user strong { display: block; font-size: .92rem; color: var(--sf-text) !important; }
-  .acc-user small { display: block; font-size: .78rem; color: var(--sf-muted) !important; overflow: hidden; text-overflow: ellipsis; max-width: 160px; }
-  .acc-avatar { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; flex-shrink: 0; background: var(--sf-brand); color: #fff !important; font-weight: 700; }
-  .acc-nav a { display: flex; gap: .65rem; align-items: center; padding: .6rem .75rem; border-radius: var(--sf-radius-sm); font-size: .9rem; color: var(--sf-text-2) !important; text-decoration: none; }
-  .acc-nav a i { color: var(--sf-muted) !important; width: 18px; }
-  .acc-nav a:hover { background: var(--sf-surface-2); }
-  .acc-nav a.is-active { background: var(--sf-brand-soft); color: var(--sf-brand) !important; font-weight: 600; }
-  .acc-nav a.is-active i { color: var(--sf-brand) !important; }
-  .acc-nav .acc-signout { margin-top: .25rem; border-top: 1px solid var(--sf-border); border-radius: 0; color: var(--sf-brand) !important; }
-  .acc-nav .acc-signout i { color: var(--sf-brand) !important; }
-  @media (max-width: 991px) {
-    .acc-nav { flex-direction: row; overflow-x: auto; padding: .35rem; }
-    .acc-user { display: none; }
-    .acc-nav a { flex-shrink: 0; }
-    .acc-nav .acc-signout { border-top: 0; margin-top: 0; }
-  }
-
-  .acc-stats { display: grid; gap: 12px; grid-template-columns: repeat(2, 1fr); }
-  @media (min-width: 900px) { .acc-stats { grid-template-columns: repeat(4, 1fr); } }
-  .acc-stat { display: flex; flex-direction: column; gap: .15rem; padding: 1rem; text-decoration: none; }
-  .acc-stat span { font-size: .78rem; color: var(--sf-muted) !important; }
-  .acc-stat strong { font-size: 1.35rem; color: var(--sf-text) !important; }
-  .acc-stat strong i { color: var(--sf-brand) !important; }
-  .acc-stat small { font-size: .78rem; color: var(--sf-brand) !important; }
-  div.acc-stat small { color: var(--sf-muted) !important; }
-
-  .ord { margin-bottom: 1rem; overflow: hidden; }
-  .ord-head { display: flex; flex-wrap: wrap; gap: .75rem 2rem; align-items: center; padding: .9rem 1.25rem; background: var(--sf-surface-2); border-bottom: 1px solid var(--sf-border); }
-  .ord-head div span { display: block; font-size: .72rem; text-transform: uppercase; letter-spacing: .05em; color: var(--sf-muted) !important; }
-  .ord-head div strong { font-size: .95rem; color: var(--sf-text) !important; }
-  .ord-badges { display: flex; gap: .4rem; flex-wrap: wrap; margin-left: auto; }
-  .ord-body { display: grid; gap: 1rem; padding: 1.25rem; grid-template-columns: 1fr; }
-  @media (min-width: 768px) { .ord-body { grid-template-columns: minmax(0, 1fr) 300px; } }
-  .ord-items { list-style: none; margin: 0; padding: 0; display: grid; gap: .75rem; }
-  .ord-items li { display: flex; gap: .75rem; align-items: center; }
-  .ord-items img { width: 64px; height: 64px; object-fit: cover; border-radius: var(--sf-radius-sm); border: 1px solid var(--sf-border); }
-  .ord-items a { display: block; font-weight: 500; color: var(--sf-text) !important; text-decoration: none; }
-  .ord-items a:hover { color: var(--sf-brand) !important; }
-  .ord-items small { color: var(--sf-muted) !important; }
-  .ord-more { color: var(--sf-muted) !important; font-size: .85rem; }
-  .ord-side { display: flex; flex-direction: column; gap: .6rem; }
-  .ord-eta, .ord-escrow { margin: 0; font-size: .85rem; color: var(--sf-text-2) !important; }
-  .ord-eta i, .ord-escrow i { color: var(--sf-success) !important; }
-  .ord-escrow.is-disputed i { color: var(--sf-warning) !important; }
-  .ord-actions { display: flex; flex-wrap: wrap; gap: .4rem; }
-  .ord-actions form { margin: 0; }
-  .ord-ok { color: var(--sf-success) !important; }
-  .ord-ok i, .ord-bad i { color: inherit !important; }
-  .ord-bad { color: var(--sf-brand) !important; }
-</style>
 {% endblock %}

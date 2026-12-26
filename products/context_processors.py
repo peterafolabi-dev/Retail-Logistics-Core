@@ -55,5 +55,6 @@ def cart_context(request):
         'whatsapp_number_display': whatsapp_display,
         'whatsapp_chat_url': whatsapp_chat_url,
         'social_links': social_links,
+        'google_login': getattr(settings, 'GOOGLE_LOGIN', False),
         'support_email': getattr(settings, 'SUPPORT_EMAIL', ''),
     }

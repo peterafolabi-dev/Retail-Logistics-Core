@@ -1,0 +1,9 @@
+{% extends 'base.html' %}
+{% load static %}
+{# Every sign in, sign up and password page: Madam Risi on one side, the form on the other. #}
+{% block content %}
+<div class="door">
+  <div class="door-risi"><p>{% block risi %}{% endblock %}</p><img src="{% static 'img/risi.webp' %}" width="900" height="802" alt=""></div>
+  <div class="door-form">{% block form %}{% endblock %}</div>
+</div>
+{% endblock %}

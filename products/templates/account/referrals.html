@@ -1,22 +1,14 @@
-{% extends 'base.html' %}
+{% extends 'account/shell.html' %}
 {% load humanize %}
-
 {% block title %}Invite friends | RedCart{% endblock %}
-
-{% block content %}
-<div class="sf-container sf-page">
-  <nav class="sf-breadcrumb" aria-label="Breadcrumb">
-    <a href="{% url 'products:account-dashboard' %}">My account</a> <i class="bi bi-chevron-right"></i>
-    <span>Invite friends</span>
-  </nav>
-
-  <section class="sf-panel sf-detail" style="margin-top:0">
-    <h2 style="font-size:1.5rem">Invite friends, earn ₦{{ reward_amount|floatformat:0|intcomma }}</h2>
+{% block acc_title %}Invite a friend, get ₦{{ reward_amount|floatformat:0|intcomma }}{% endblock %}
+{% block acc %}
+<section class="sf-panel sf-detail" style="margin-top:0">
     <p class="sf-summary" style="margin-top:0">Share your personal link. When a friend creates an account with it and their first order is paid, we add ₦{{ reward_amount|floatformat:0|intcomma }} to your RedCart wallet.</p>
 
-    <label for="referral-link" class="ptile-cat" style="display:block;margin:1.25rem 0 .4rem">Your invite link</label>
+    <label for="referral-link" style="display:block;font-weight:600;margin:1.25rem 0 .4rem">Your invite link</label>
     <div style="display:flex;gap:.5rem;flex-wrap:wrap">
-      <input id="referral-link" class="sf-input" type="text" value="{{ referral_link }}" readonly style="flex:1;min-width:220px;font-family:monospace">
+      <input id="referral-link" class="sf-input" type="text" value="{{ referral_link }}" readonly style="flex:1;min-width:220px;">
       <button type="button" class="sf-btn sf-btn-primary" id="copy-referral"><i class="bi bi-clipboard"></i> <span>Copy link</span></button>
     </div>
 
@@ -37,7 +29,7 @@
 
   <section class="sf-panel sf-detail">
     <h2>How it works</h2>
-    <ol class="sf-description" style="padding-left:1.2rem">
+    <ol class="steps">
       <li>Share your link with a friend.</li>
       <li>They create a RedCart account from the link (email or Google sign-up both count).</li>
       <li>When their first order is paid, ₦{{ reward_amount|floatformat:0|intcomma }} lands in your wallet automatically. Use it on any order.</li>
@@ -61,20 +53,4 @@
       <p class="sf-summary" style="margin:0">No one has joined with your link yet. Share it to get started.</p>
     {% endif %}
   </section>
-</div>
-
-<script>
-  document.getElementById('copy-referral').addEventListener('click', async (e) => {
-    const input = document.getElementById('referral-link');
-    const label = e.currentTarget.querySelector('span');
-    try {
-      await navigator.clipboard.writeText(input.value);
-    } catch (err) {
-      input.select();
-      document.execCommand('copy');
-    }
-    label.textContent = 'Copied!';
-    setTimeout(() => { label.textContent = 'Copy link'; }, 2000);
-  });
-</script>
 {% endblock %}

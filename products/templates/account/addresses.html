@@ -1,23 +1,31 @@
-{% extends 'base.html' %}
+{% extends 'account/shell.html' %}
+{% load humanize %}
 {% block title %}My addresses | RedCart{% endblock %}
-
-{% block content %}
-<div class="sf-container sf-page">
-  <nav class="sf-breadcrumb" aria-label="Breadcrumb">
-    <a href="{% url 'products:account-dashboard' %}">My account</a> <i class="bi bi-chevron-right"></i>
-    <span>Addresses</span>
-  </nav>
-
-  <div class="sf-toolbar">
-    <div>
-      <h1>Delivery addresses</h1>
-      <p>{{ addresses|length }} saved address{{ addresses|length|pluralize:"es" }}</p>
-    </div>
-    {% if addresses %}<a href="{% url 'products:add-address' %}" class="sf-btn sf-btn-primary"><i class="bi bi-plus-lg"></i> Add address</a>{% endif %}
-  </div>
-
-  {% if addresses %}
-    <div class="ab-grid">
+{% block extra_head %}<style>
+  .ab-grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+  .ab-item { display: flex; flex-direction: column; padding: 1.25rem; }
+  .ab-item.is-default { border-color: var(--sf-success); }
+  .ab-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: .75rem; }
+  .ab-type { display: inline-flex; gap: .4rem; align-items: center; font-size: .9rem; font-weight: 700; color: var(--sf-muted) !important; }
+  .ab-type i { color: inherit !important; }
+  .ab-item address { font-style: normal; line-height: 1.6; margin: 0 0 .5rem; color: var(--sf-text-2) !important; }
+  .ab-item address strong { display: block; color: var(--sf-text) !important; }
+  .ab-phone { font-size: .9rem; color: var(--sf-muted) !important; margin: 0 0 1rem; }
+  .ab-phone i { color: inherit !important; }
+  .ab-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: auto; padding-top: .75rem; border-top: 1px solid var(--sf-border); }
+  .ab-actions form { margin: 0; }
+  .ab-delete { background: transparent; color: var(--sf-brand) !important; border-color: transparent; }
+  .ab-delete:hover { background: var(--sf-brand-soft); }
+  .ab-delete i { color: inherit !important; }
+  .ab-add { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .5rem; min-height: 200px; border: 2px dashed var(--sf-border); border-radius: var(--sf-radius); color: var(--sf-muted) !important; text-decoration: none; font-weight: 600; }
+  .ab-add i { font-size: 1.75rem; color: inherit !important; }
+  .ab-add:hover { border-color: var(--sf-brand); color: var(--sf-brand) !important; }
+</style>{% endblock %}
+{% block acc_title %}Addresses{% endblock %}
+{% block acc_action %}{% if addresses %}<a href="{% url 'products:add-address' %}" class="sf-btn sf-btn-primary">Add an address</a>{% endif %}{% endblock %}
+{% block acc %}
+{% if addresses %}
+<div class="ab-grid">
       {% for address in addresses %}
         <article class="sf-panel ab-item{% if address.is_default %} is-default{% endif %}">
           <div class="ab-head">
@@ -51,34 +59,5 @@
         <span>Add a new address</span>
       </a>
     </div>
-  {% else %}
-    <div class="sf-panel sf-empty">
-      <i class="bi bi-geo-alt"></i>
-      <h2>No saved addresses yet</h2>
-      <p>Save a delivery address to check out faster.</p>
-      <a href="{% url 'products:add-address' %}" class="sf-btn sf-btn-primary">Add your first address</a>
-    </div>
-  {% endif %}
-</div>
-
-<style>
-  .ab-grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
-  .ab-item { display: flex; flex-direction: column; padding: 1.25rem; }
-  .ab-item.is-default { border-color: var(--sf-success); }
-  .ab-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: .75rem; }
-  .ab-type { display: inline-flex; gap: .4rem; align-items: center; font-size: .78rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--sf-muted) !important; }
-  .ab-type i { color: inherit !important; }
-  .ab-item address { font-style: normal; line-height: 1.6; margin: 0 0 .5rem; color: var(--sf-text-2) !important; }
-  .ab-item address strong { display: block; color: var(--sf-text) !important; }
-  .ab-phone { font-size: .9rem; color: var(--sf-muted) !important; margin: 0 0 1rem; }
-  .ab-phone i { color: inherit !important; }
-  .ab-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: auto; padding-top: .75rem; border-top: 1px solid var(--sf-border); }
-  .ab-actions form { margin: 0; }
-  .ab-delete { background: transparent; color: var(--sf-brand) !important; border-color: transparent; }
-  .ab-delete:hover { background: var(--sf-brand-soft); }
-  .ab-delete i { color: inherit !important; }
-  .ab-add { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .5rem; min-height: 200px; border: 2px dashed var(--sf-border); border-radius: var(--sf-radius); color: var(--sf-muted) !important; text-decoration: none; font-weight: 600; }
-  .ab-add i { font-size: 1.75rem; color: inherit !important; }
-  .ab-add:hover { border-color: var(--sf-brand); color: var(--sf-brand) !important; }
-</style>
+  {% else %}{% url 'products:add-address' as add %}{% include 'partials/none.html' with title="Where should it go?" text="Save an address once and checkout is quicker." to=add label="Add an address" %}{% endif %}
 {% endblock %}

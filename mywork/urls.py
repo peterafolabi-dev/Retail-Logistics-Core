@@ -22,6 +22,9 @@ urlpatterns = [
     path('auth/google/callback/', product_views.firebase_auth_callback, name='firebase-auth-callback'),
 
     # Allauth URLs (Google, Facebook, GitHub login)
+    path('accounts/login/', RedirectView.as_view(pattern_name='products:login', query_string=True)),
+    path('accounts/signup/', RedirectView.as_view(pattern_name='products:register', query_string=True)),
+    path('accounts/password/reset/', RedirectView.as_view(pattern_name='products:password-reset')),
     path('accounts/', include('allauth.urls')),
 
     path('api/chat/', product_views.ai_chat, name='api-chat-root'),

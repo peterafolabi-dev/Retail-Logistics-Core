@@ -13,17 +13,17 @@
       return hold(`<a href="${esc(url)}"${out}>${label}</a>`);
     });
     t = esc(t)
-      .replace(/\*\*\*(?=\S)(.+?)(?<=\S)\*\*\*/g, '<strong>$1</strong>')
-      .replace(/\*\*(?=\S)(.+?)(?<=\S)\*\*/g, '<strong>$1</strong>')
-      .replace(/(^|[^\w*])\*(?=[^\s*])([^*\n]+?)(?<=\S)\*(?![\w*])/g, '$1<em>$2</em>')
-      .replace(/(^|[\s(])__(?=\S)(.+?)(?<=\S)__(?=$|[\s).,!?:;])/g, '$1<strong>$2</strong>')
+      .replace(/\*\*\*(\S(?:.*?\S)?)\*\*\*/g, '<strong>$1</strong>')
+      .replace(/\*\*(\S(?:.*?\S)?)\*\*/g, '<strong>$1</strong>')
+      .replace(/(^|[^\w*])\*([^\s*](?:[^*\n]*[^\s*])?)\*(?![\w*])/g, '$1<em>$2</em>')
+      .replace(/(^|[\s(])__(\S(?:.*?\S)?)__(?=$|[\s).,!?:;])/g, '$1<strong>$2</strong>')
       .replace(/~~(.+?)~~/g, '<s>$1</s>')
       .replace(/(\d)\s?\*\s?(\d)/g, '$1 × $2')
       .replace(/\*+/g, ''); // a mark that closed nothing is noise
     return t.replace(/\u0001(\d+)\u0001/g, (_, i) => keep[i]);
   }
 
-  const cells = l => l.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map(c => inline(c.trim().replace(/\\\|/g, '|')));
+  const cells = l => l.trim().replace(/^\||\|$/g, '').replace(/\\\|/g, '\u0003').split('|').map(c => inline(c.trim().replace(/\u0003/g, '|')));
   const ITEM = /^(\s*)(?:([-*+•·▪●–])|(\d{1,3})[.)])\s+(.*)$/;
 
   function list(lines, i) {

@@ -28,6 +28,14 @@
       <option value="email" {% if f.method == 'email' %}selected{% endif %}>Email and password</option>
       <option value="google" {% if f.method == 'google' %}selected{% endif %}>Google</option>
     </select>
+    <select name="login" class="cu-input cu-select" aria-label="Last login">
+      <option value="">Logged in: any</option>
+      <option value="today" {% if f.login == 'today' %}selected{% endif %}>Logged in today</option>
+      <option value="7d" {% if f.login == '7d' %}selected{% endif %}>Logged in, last 7 days</option>
+      <option value="30d" {% if f.login == '30d' %}selected{% endif %}>Logged in, last 30 days</option>
+      <option value="ever" {% if f.login == 'ever' %}selected{% endif %}>Has logged in</option>
+      <option value="never" {% if f.login == 'never' %}selected{% endif %}>Never logged in</option>
+    </select>
     <label class="cu-check"><input type="checkbox" name="newsletter" value="1" {% if f.newsletter %}checked{% endif %}> On newsletter</label>
     <label class="cu-check"><input type="checkbox" name="buyers" value="1" {% if f.buyers %}checked{% endif %}> Has paid orders</label>
     <button class="sf-btn sf-btn-primary sf-btn-sm">Apply</button>

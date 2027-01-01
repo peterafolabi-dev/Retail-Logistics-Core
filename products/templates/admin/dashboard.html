@@ -15,6 +15,23 @@
     </div>
   </div>
 
+  <h2 class="an-h">Users</h2>
+  <section class="an-kpis" aria-label="Users and logins">
+    <a class="sf-panel an-kpi an-kpi-main" href="{% url 'products:customers' %}"><span>Total users</span><strong>{{ users_total|intcomma }}</strong><small>{{ signups_7d }} new in 7 days</small></a>
+    <a class="sf-panel an-kpi" href="{% url 'products:customers' %}?login=today"><span>Logged in today</span><strong>{{ logged_in_today|intcomma }}</strong><small>{{ logged_in_7d }} in 7 days · {{ logged_in_30d }} in 30</small></a>
+    <a class="sf-panel an-kpi" href="{% url 'products:customers' %}?login=ever"><span>Have logged in</span><strong>{{ ever_logged_in|intcomma }}</strong><small>accounts, all time</small></a>
+    <a class="sf-panel an-kpi" href="{% url 'products:customers' %}?login=never"><span>Never logged in</span><strong>{{ never_logged_in|intcomma }}</strong><small>accounts</small></a>
+  </section>
+
+  <h2 class="an-h">Sales, last 30 days</h2>
+  <section class="an-kpis" aria-label="Sales">
+    <div class="sf-panel an-kpi"><span>Revenue</span><strong>₦{{ revenue_30d|floatformat:0|intcomma }}</strong><small>paid orders only</small></div>
+    <div class="sf-panel an-kpi"><span>Paid orders</span><strong>{{ orders_30d|intcomma }}</strong><small>{{ orders_today }} order{{ orders_today|pluralize }} placed today</small></div>
+    <div class="sf-panel an-kpi"><span>Average order</span><strong>₦{{ avg_order|floatformat:0|intcomma }}</strong><small>per paid order</small></div>
+    <div class="sf-panel an-kpi"><span>Conversion</span><strong>{{ conversion_pct }}%</strong><small>of visitors bought</small></div>
+  </section>
+
+  <h2 class="an-h">Visitors</h2>
   <section class="an-kpis" aria-label="Active users">
     <div class="sf-panel an-kpi">
       <span>Today</span>
@@ -89,13 +106,29 @@
     </section>
 
     <section class="sf-panel an-box">
-      <h2>Sales</h2>
-      <dl class="an-list">
-        <dt>Orders today</dt><dd>{{ orders_today }}</dd>
-        <dt>Paid orders (30 days)</dt><dd>{{ orders_30d }}</dd>
-        <dt>Revenue (30 days)</dt><dd>₦{{ revenue_30d|floatformat:0|intcomma }}</dd>
-        <dt>Visitors who bought (30 days)</dt><dd>{{ conversion_pct }}%</dd>
-      </dl>
+      <h2>Orders by status</h2>
+      <dl class="an-list">{% for label, n in order_statuses %}<dt>{{ label }}</dt><dd>{{ n }}</dd>{% endfor %}</dl>
+    </section>
+
+    <section class="sf-panel an-box">
+      <h2>Recent orders</h2>
+      {% if recent_orders %}
+        <ol class="an-rank">{% for o in recent_orders %}<li><a href="{% url 'admin:products_order_change' o.id %}">#{{ o.id }} · {{ o.user.username }}</a><span>₦{{ o.total|floatformat:0|intcomma }} · {{ o.get_status_display }}</span></li>{% endfor %}</ol>
+      {% else %}<p class="an-empty">No orders yet.</p>{% endif %}
+    </section>
+
+    <section class="sf-panel an-box">
+      <h2>Best sellers (30 days)</h2>
+      {% if top_sellers %}
+        <ol class="an-rank">{% for p in top_sellers %}<li><a href="{% url 'products:product-detail' p.product_id %}">{{ p.product__name }}</a><span>{{ p.sold }} sold</span></li>{% endfor %}</ol>
+      {% else %}<p class="an-empty">Nothing sold yet.</p>{% endif %}
+    </section>
+
+    <section class="sf-panel an-box">
+      <h2>Low stock (5 or fewer)</h2>
+      {% if low_stock %}
+        <ol class="an-rank">{% for p in low_stock %}<li><a href="{% url 'admin:products_product_change' p.id %}">{{ p.name }}</a><span>{{ p.left }} left</span></li>{% endfor %}</ol>
+      {% else %}<p class="an-empty">Everything is well stocked.</p>{% endif %}
     </section>
 
     <section class="sf-panel an-box">
@@ -135,6 +168,9 @@
   .an-kpi strong { font-size: 2rem; line-height: 1.1; color: var(--sf-text) !important; }
   .an-kpi small { font-size: .9rem; color: var(--sf-muted) !important; }
   .an-kpi small span { text-transform: none; letter-spacing: 0; font-size: .9rem; }
+  a.an-kpi { text-decoration: none; }
+  a.an-kpi:hover { border-color: var(--sf-brand); }
+  .an-h { font-size: 1.05rem; margin: 0 0 .6rem; color: var(--sf-text) !important; }
   .an-kpi-main { border-color: var(--sf-brand); }
   .an-up { color: var(--sf-success) !important; font-weight: 700; }
   .an-down { color: var(--sf-brand) !important; font-weight: 700; }

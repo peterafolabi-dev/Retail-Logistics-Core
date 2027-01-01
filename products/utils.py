@@ -355,10 +355,15 @@ def _call_groq(prompt=None, messages=None, max_tokens=250, retries=2, timeout=30
             raise ValueError('_call_groq requires either "prompt" or "messages".')
         messages = [{'role': 'user', 'content': prompt}]
 
-    for attempt in range(1):
+    # The free Groq tier allows only a few requests a minute per model. When the main model is
+    # busy (429), try once with a second model, which has its own limit.
+    fallback = getattr(settings, 'GROQ_FALLBACK_MODEL', '')
+    models = [selected_model] + ([fallback] if fallback and fallback != selected_model else [])
+
+    for model in models:
         try:
             payload = {
-                'model': selected_model,
+                'model': model,
                 'max_tokens': max_tokens,
                 'messages': messages,
                 'temperature': 0.65,
@@ -396,6 +401,9 @@ def _call_groq(prompt=None, messages=None, max_tokens=250, retries=2, timeout=30
             status = exc.response.status_code if exc.response is not None else 'unknown'
             body = exc.response.text if exc.response is not None else str(exc)
             body = body.replace(api_key, '[REDACTED]')
+            if status == 429 and model != models[-1]:
+                logger.warning('Groq rate limit on %s; trying %s', model, models[-1])
+                continue
             logger.error('Groq API HTTP error (%s): %s', status, body)
             return None
         except requests.exceptions.RequestException as exc:

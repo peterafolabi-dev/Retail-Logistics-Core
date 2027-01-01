@@ -224,6 +224,7 @@ SHODAN_RESULTS_LIMIT = config('SHODAN_RESULTS_LIMIT', cast=int, default=10)
 GROK_API_KEY = config('GROK_API_KEY', default='')
 GROQ_API_KEY = config('GROQ_API_KEY', default=GROK_API_KEY)
 GROQ_MODEL = os.environ.get('GROQ_MODEL', '')
+GROQ_FALLBACK_MODEL = os.environ.get('GROQ_FALLBACK_MODEL', 'openai/gpt-oss-20b')
 
 CHANNEL_LAYERS = {
     'default': {

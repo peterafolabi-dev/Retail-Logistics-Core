@@ -2046,7 +2046,9 @@ def analytics_dashboard(request):
         messages.error(request, "❌ You don't have permission to access this page.")
         return redirect('products:product-list')
 
-    from .models import DailyVisitor, Order, Product, ProductView
+    from django.db.models import Sum
+    from django.db.models.functions import Coalesce
+    from .models import DailyVisitor, Order, OrderItem, Product, ProductView
 
     today = timezone.localdate()
     visits = DailyVisitor.objects
@@ -2087,8 +2089,32 @@ def analytics_dashboard(request):
         Order.objects.filter(is_paid=True, created_at__date__gte=month_start).prefetch_related('items')
     )
 
+    # Accounts by when they last signed in (Django keeps only the latest sign-in).
+    def logged_in_since(days):
+        return User.objects.filter(last_login__date__gte=today - timedelta(days=days - 1)).count()
+
+    users_total = User.objects.count()
+    ever_logged_in = User.objects.filter(last_login__isnull=False).count()
+    revenue_30d = sum(order.total for order in paid_30d)  # Order.total also covers orders without a stored subtotal
+    buyers_30d = len({order.user_id for order in paid_30d})
+
+    status_counts = dict(Order.objects.values_list('status').annotate(n=Count('id')))
+
     return render(request, 'admin/dashboard.html', {
         'today': today,
+        'ever_logged_in': ever_logged_in,
+        'never_logged_in': users_total - ever_logged_in,
+        'logged_in_today': logged_in_since(1),
+        'logged_in_7d': logged_in_since(7),
+        'logged_in_30d': logged_in_since(30),
+        'avg_order': revenue_30d / len(paid_30d) if paid_30d else 0,
+        'order_statuses': [(label, status_counts.get(key, 0)) for key, label in Order.ORDER_STATUS_CHOICES],
+        'recent_orders': Order.objects.select_related('user').prefetch_related('items').order_by('-created_at')[:6],
+        'low_stock': Product.objects.annotate(left=Coalesce('stock_quantity', 'stock')).filter(left__lte=5).order_by('left', 'name')[:6],
+        'top_sellers': (
+            OrderItem.objects.filter(order__is_paid=True, order__created_at__date__gte=month_start)
+            .values('product_id', 'product__name').annotate(sold=Sum('quantity')).order_by('-sold')[:6]
+        ),
         'dau': dau, 'dau_change': pct_change(dau, dau_yesterday), 'dau_yesterday': dau_yesterday,
         'wau': wau, 'wau_change': pct_change(wau, wau_prev),
         'mau': mau, 'mau_change': pct_change(mau, mau_prev),
@@ -2099,14 +2125,14 @@ def analytics_dashboard(request):
         'signed_in_today': signed_in_today,
         'guests_today': dau - signed_in_today,
         'chart': chart,
-        'users_total': User.objects.count(),
+        'users_total': users_total,
         'signups_today': signups.get(today, 0),
         'signups_7d': User.objects.filter(date_joined__date__gte=today - timedelta(days=6)).count(),
         'signups_30d': sum(signups.values()),
         'orders_today': Order.objects.filter(created_at__date=today).count(),
         'orders_30d': len(paid_30d),
-        'revenue_30d': sum(order.total for order in paid_30d),  # Order.total also covers orders without a stored subtotal
-        'conversion_pct': round(len(paid_30d) * 100 / mau, 1) if mau else 0,
+        'revenue_30d': revenue_30d,
+        'conversion_pct': min(round(buyers_30d * 100 / mau, 1), 100) if mau else 0,
         'total_orders': Order.objects.count(),
         'total_products': Product.objects.count(),
         'top_pages': visits.filter(date__gte=month_start).values('first_path').annotate(n=Count('id')).order_by('-n')[:6],
@@ -2139,7 +2165,7 @@ def customers_dashboard(request):
         'total': qs.count(),
         'all_users': User.objects.count(),
         'params': params.urlencode(),
-        'f': {k: request.GET.get(k, '') for k in ('q', 'period', 'method', 'newsletter', 'buyers')},
+        'f': {k: request.GET.get(k, '') for k in ('q', 'period', 'method', 'login', 'newsletter', 'buyers')},
     })
 
 

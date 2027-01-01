@@ -9,6 +9,8 @@ import os
 from io import StringIO
 from unittest.mock import Mock, patch
 
+import requests
+
 from django.urls import reverse
 from django.contrib.auth.models import User
 from django.core.cache import cache
@@ -1258,3 +1260,35 @@ class OneShopTests(TestCase):
             r = self.client.get(reverse('products:' + name))
             for lie in ['Sarah Johnson', '10K+', '801 234 5678', 'Victoria Island', 'millions']:
                 self.assertNotContains(r, lie)
+
+
+class DashboardUserCountTests(TestCase):
+    def setUp(self):
+        self.staff = User.objects.create_user('boss', 'boss@example.com', 'pw-12345678', is_staff=True, is_superuser=True)
+        User.objects.create_user('quiet', 'quiet@example.com', 'pw-12345678')
+        self.client.force_login(self.staff)
+
+    def test_dashboard_counts_logins(self):
+        response = self.client.get(reverse('products:dashboard'))
+        self.assertEqual(response.context['users_total'], 2)
+        self.assertEqual(response.context['logged_in_today'], 1)
+        self.assertEqual(response.context['never_logged_in'], 1)
+
+    def test_customers_never_logged_in_filter(self):
+        response = self.client.get(reverse('products:customers'), {'login': 'never'})
+        self.assertEqual([u.username for u in response.context['page']], ['quiet'])
+
+    def test_admin_home_links_to_dashboard(self):
+        self.assertContains(self.client.get('/admin/'), reverse('products:dashboard'))
+
+
+@override_settings(GROQ_MODEL='main-model', GROQ_FALLBACK_MODEL='spare-model', GROQ_API_KEY='test-key')
+class GroqRateLimitTests(TestCase):
+    def test_rate_limited_main_model_falls_back(self):
+        busy = requests.Response()
+        busy.status_code = 429
+        good = Mock()
+        good.json.return_value = {'choices': [{'message': {'content': 'Hello there.'}}]}
+        with patch('products.utils.requests.post', side_effect=[busy, good]) as post:
+            self.assertEqual(utils._call_groq('hi'), 'Hello there.')
+        self.assertEqual(post.call_args.kwargs['json']['model'], 'spare-model')

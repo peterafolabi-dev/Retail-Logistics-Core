@@ -1,0 +1,10 @@
+{% extends "admin/index.html" %}
+
+{% block content %}
+<div style="margin-bottom:20px;padding:14px 16px;border:1px solid var(--hairline-color);border-radius:8px">
+  <strong>Store dashboard:</strong>
+  <a href="{% url 'products:dashboard' %}">Users, logins, sales and stock</a> ·
+  <a href="{% url 'products:customers' %}">All customers</a>
+</div>
+{{ block.super }}
+{% endblock %}

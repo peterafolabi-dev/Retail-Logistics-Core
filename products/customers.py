@@ -33,6 +33,13 @@ def customer_queryset(params):
         qs = qs.filter(via_google=True)
     elif method == 'email':
         qs = qs.filter(via_google=False)
+    login = params.get('login') or ''
+    if login == 'never':
+        qs = qs.filter(last_login__isnull=True)
+    elif login == 'ever':
+        qs = qs.filter(last_login__isnull=False)
+    elif login in PERIODS:
+        qs = qs.filter(last_login__date__gte=timezone.localdate() - timedelta(days=PERIODS[login]))
     if params.get('newsletter') == '1':
         qs = qs.filter(on_newsletter=True)
     if params.get('buyers') == '1':

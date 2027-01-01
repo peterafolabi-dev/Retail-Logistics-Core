@@ -30,14 +30,14 @@ flowchart LR
     subgraph Django["Django app (Vercel)"]
       API[Read-only API<br/>/products/api/v1/]
       V[Views<br/>cart · checkout · orders]
-      BOT[AI assistant<br/>intent router · RAG · guardrails]
+      BOT[AI assistant<br/>live shop search · answer checks]
       FR[Review fraud scoring]
     end
 
     DB[(Neon Postgres)]
     PAY[Paystack API]
     LLM[Groq LLM]
-    KB[[Policy documents<br/>products/knowledge/]]
+    KB[[Shop rules<br/>products/shop_facts.py]]
 
     NX -- "browse catalog" --> API --> DB
     NX -- "buy" --> DJT
@@ -78,9 +78,9 @@ The model is never asked "what is the status of order 1042?". The code looks it 
 ### 1. An AI assistant that doesn't lie
 LLMs will happily invent a discount or say an item is in stock. My rules:
 - **Facts come from code, not the model.** Order status and tracking numbers are read from the database, scoped to the logged-in customer. Stock and prices come from the catalog.
-- **Policies come from documents.** Shipping, returns, warranty and payment answers are retrieved from markdown files in `products/knowledge/` (`products/rag.py`), so the bot quotes the real policy.
-- **Guardrails in the prompt and in code.** The bot must never claim to have added something to the cart or invent a discount, and must say "I don't know" instead of guessing. Replies that come back malformed are retried.
-- **Regression checks.** `scripts/evaluate.py` re-runs intent classification, guardrail, rate-limit and retrieval checks after changes.
+- **Rules come from one list.** Delivery, returns and payment answers come from `products/shop_facts.py`, which also fills the questions page. An older version kept its own copy, and the copy said 7 days for returns when the real rule was 14. One list made that mistake impossible.
+- **Guardrails in the prompt and in code.** The assistant must never claim to have added something to the cart or give a discount. After the model answers, the code corrects any price that does not match the shop and removes links to products that do not exist.
+- **An exam.** `python manage.py assistant_eval` asks the live model 14 real customer situations and marks the answers. 16 unit tests cover the search and the checks without the model.
 
 ### 2. Never trust the browser about payments
 After the Paystack popup, the server calls `transaction/verify/{reference}` with the secret key, **recomputes the expected total from the cart, coupon and delivery insurance**, and refuses the order if Paystack's amount doesn't match. A reference that was already turned into an order is not processed again, so refreshing the success page can't create a second order.

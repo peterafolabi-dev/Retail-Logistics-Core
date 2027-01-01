@@ -27,7 +27,9 @@ from .articles import ARTICLES, by_slug
 from . import bargain
 from .models import Product, Comment, Order, OrderItem, Wishlist, AbandonedCart, Coupon, Review, Wallet, WalletTransaction, UserAddress, ChatConversation, ChatMessage, ProductAuthentication
 from .ai_descriptions import generate_description
-from .utils import get_product_recommendations_ai, get_ai_chat_response, update_stock
+from .shop_facts import COMMON_QUESTIONS
+from .utils import get_product_recommendations_ai, update_stock
+from . import assistant
 from . import fraud_detection
 from . import login_rewards
 from . import referrals
@@ -1744,17 +1746,6 @@ def contact_us(request):
     })
 
 
-COMMON_QUESTIONS = [
-    ('How does bargaining work?', 'Open a product and tap "Price it". Move the slider or type what you want to say. Madam Risi has a secret lowest price. When she agrees, that price is yours for 24 hours.'),
-    ('How much is delivery?', 'It is free across Nigeria. It takes 2 to 5 business days. Lagos orders can arrive in 24 to 48 hours.'),
-    ('How can I pay?', 'By card, bank transfer or USSD through Paystack, from your RedCart wallet, or in cash when the parcel arrives.'),
-    ('When does the seller get my money?', 'After you say the order arrived. Until then it is held, and you can report a problem from your orders page.'),
-    ('Can I return something?', 'Yes, within 14 days, if it is unused and still in its packaging. Your money comes back 5 to 7 business days after we receive it.'),
-    ('Where is my order?', 'Sign in, open Orders and tap "Track order". You will see each step and the day it should arrive.'),
-    ('Will RedCart ever ask for my PIN or OTP?', 'Never. Not by phone, SMS, WhatsApp or email. If someone does, it is not us.'),
-]
-
-
 def faq(request):
     from .models import FAQ
     faqs = FAQ.objects.filter(is_active=True).order_by('order')
@@ -2501,6 +2492,10 @@ def ai_chat(request):
             session_key = _get_session_key(request)
             conversation = ChatConversation.objects.create(session_key=session_key)
 
+    message = str(message).strip()[:assistant.MAX_MESSAGE]
+    # What was said before in this chat, and only this chat.
+    earlier = [{'role': m.role, 'content': m.content}
+               for m in reversed(conversation.messages.order_by('-id')[:assistant.MAX_HISTORY])]
     ChatMessage.objects.create(conversation=conversation, role='user', content=message)
 
     if conversation.title == 'New chat':
@@ -2508,17 +2503,20 @@ def ai_chat(request):
         conversation.save(update_fields=['title'])
 
     try:
-        reply = get_ai_chat_response(
+        answer = assistant.reply(
             message,
+            history=earlier,
             session=request.session,
             user=request.user if request.user.is_authenticated else None,
         )
+        reply = answer['text']
         if reply:
             ChatMessage.objects.create(conversation=conversation, role='assistant', content=reply)
             conversation.save(update_fields=['updated_at'])
             return JsonResponse({
                 'success': True,
                 'reply': reply,
+                'products': answer['products'],
                 'conversation_id': conversation.id,
             }, status=200)
         return JsonResponse({

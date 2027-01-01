@@ -39,6 +39,8 @@ jobs:
         run: python manage.py makemigrations --check --dry-run
       - name: Run tests
         run: python manage.py test --noinput
+      - name: Assistant answers come out clean
+        run: node scripts/test_ai_format.js
 
   storefront:
     name: Storefront typecheck

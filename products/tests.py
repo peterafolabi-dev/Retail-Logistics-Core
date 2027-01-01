@@ -1301,9 +1301,3 @@ class GroqRateLimitTests(TestCase):
         with patch('products.utils.requests.post', side_effect=[busy, busy, good]) as post:
             self.assertEqual(utils._call_groq('hi'), 'Hello there.')
         self.assertEqual(post.call_args.kwargs['json']['reasoning_effort'], 'none')
-
-    def test_policy_question_still_answered_when_ai_is_full(self):
-        with patch('products.utils._call_groq', return_value=None) as call:
-            reply = utils.get_ai_chat_response('How long does shipping take?')
-        self.assertIn('2-5 business days', reply)
-        self.assertEqual(call.call_count, 1)

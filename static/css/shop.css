@@ -201,7 +201,7 @@ a.acc-stat small { color: var(--sf-brand); font-weight: 600; }
 .doc .lead { font-size: 1.2rem; color: var(--sf-text); }
 .doc .table-wrap { overflow-x: auto; }
 .doc table { width: 100%; border-collapse: collapse; margin-bottom: 1rem; }
-.doc th, .doc td { padding: .7rem .8rem .7rem 0; border-bottom: 1px solid var(--sf-border); text-align: left; vertical-align: top; }
+.doc th, .doc td { padding: .7rem .8rem .7rem 0; border-bottom: 1px solid var(--sf-border); text-align: left; vertical-align: top; overflow-wrap: normal; }
 .doc code { padding: .1rem .4rem; border-radius: 6px; background: var(--sf-surface-2); color: var(--sf-text); }
 
 /* Blog */
@@ -240,9 +240,29 @@ a.acc-stat small { color: var(--sf-brand); font-weight: 600; }
 .message-bubble :is(ul, ol) { padding-left: 1.2em; }
 .message-bubble code { padding: 1px 5px; border-radius: 4px; background: #8882; color: inherit; }
 .message-bubble pre { overflow-x: auto; }
+.ai-chat-message.assistant .message-bubble { max-width: 96%; line-height: 1.55; }
+.message-bubble li { margin: 0 0 .35em; }
+.message-bubble li > ul, .message-bubble li > ol { margin: .35em 0 0; }
+.message-bubble .ai-chat-heading { margin-top: .6em; font-weight: 700; }
+.message-bubble a { color: var(--sf-blue); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+.ai-chat-table { overflow-x: auto; margin: 0 0 .6em; }
+.ai-chat-table table { width: 100%; border-collapse: collapse; font-size: .94em; }
+.ai-chat-table :is(th, td) { padding: 7px 8px; border-bottom: 1px solid var(--sf-border); text-align: left; vertical-align: top; overflow-wrap: normal; }
+.ai-chat-cards { display: flex; gap: 10px; margin-top: 8px; padding-bottom: 6px; overflow-x: auto; }
+.ai-chat-cards a { flex: 0 0 132px; padding: 8px; border: 1px solid var(--sf-border); border-radius: 14px; background: var(--sf-surface); color: var(--sf-text); text-decoration: none; }
+.ai-chat-cards img { width: 100%; height: 96px; border-radius: 8px; object-fit: cover; }
+.ai-chat-cards span { display: -webkit-box; margin: 6px 0 2px; overflow: hidden; font-size: .84rem; line-height: 1.3; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.ai-chat-cards s { margin-left: 5px; color: var(--sf-muted); font-size: .78rem; }
+.ai-chat-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 8px; }
+.ai-chat-chips button { min-height: 44px; padding: 8px 14px; border: 1px solid var(--sf-border); border-radius: 99px; background: var(--sf-surface); color: var(--sf-text); }
+.ai-dot { display: inline-block; width: 7px; height: 7px; margin: 0 2px; border-radius: 50%; background: currentColor; opacity: .3; animation: ai-dot 1s infinite; }
+.ai-dot:nth-child(2) { animation-delay: .15s; } .ai-dot:nth-child(3) { animation-delay: .3s; }
+@keyframes ai-dot { 30% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .ai-dot { animation: none; } }
 .ai-chat-footer { display: flex; gap: 8px; padding: 12px; border-top: 1px solid var(--sf-border); }
-.ai-chat-footer input { flex: 1; min-width: 0; min-height: 46px; padding: 0 14px; border: 2px solid var(--sf-border); border-radius: var(--sf-radius-sm); background: var(--sf-surface); color: var(--sf-text); }
-.ai-chat-footer button { min-width: 68px; border: 0; border-radius: var(--sf-radius-sm); background: var(--sf-brand); color: #fff; font-weight: 700; }
+.ai-chat-footer { align-items: flex-end; }
+.ai-chat-footer textarea { box-sizing: border-box; flex: 1; min-width: 0; height: 48px; min-height: 48px; max-height: 130px; padding: 11px 14px; resize: none; line-height: 1.4; font: inherit; font-size: 16px; border: 2px solid var(--sf-border); border-radius: var(--sf-radius-sm); background: var(--sf-surface); color: var(--sf-text); }
+.ai-chat-footer button { min-width: 68px; min-height: 48px; border: 0; border-radius: var(--sf-radius-sm); background: var(--sf-brand); color: #fff; font-weight: 700; }
 .ai-chat-conversations { position: absolute; inset: 56px 0 0; z-index: 2; display: none; flex-direction: column; background: var(--sf-surface); }
 .ai-chat-conversations.show { display: flex; }
 .ai-chat-conversations-header { display: flex; align-items: center; justify-content: space-between; padding: 8px 16px; border-bottom: 1px solid var(--sf-border); font-weight: 700; }

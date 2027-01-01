@@ -1,7 +1,7 @@
 # 🛒 RedCart: do not pay that price
 
 [![CI](https://github.com/peterafolabi-dev/Retail-Logistics-Core/actions/workflows/ci.yml/badge.svg)](https://github.com/peterafolabi-dev/Retail-Logistics-Core/actions/workflows/ci.yml)
-![Django tests](https://img.shields.io/badge/django%20tests-141%20passing-1F8A4C)
+![Django tests](https://img.shields.io/badge/django%20tests-156%20passing-1F8A4C)
 ![Python](https://img.shields.io/badge/python-3.12-3776AB)
 ![Next.js](https://img.shields.io/badge/Next.js-15-000000)
 
@@ -43,9 +43,9 @@ The choices I'd want a reviewer to see, and why I made them:
 - **Never trust the browser about payments.** After checkout, the server calls Paystack's `transaction/verify` endpoint with the reference before an order is marked paid. A redirect back to the site proves nothing on its own.
 - **No double credits.** Referral rewards are paid into wallets inside a database transaction with `select_for_update()`, so two requests arriving at the same time can't credit the same reward twice. Re-opening a payment link is also safe: a Paystack reference that was already processed is not turned into a second order.
 - **A payment is not lost if the browser is.** What is being bought is saved before the Paystack popup opens. A signed webhook (`/payments/webhook/`) and the browser redirect both settle from that record, under a row lock, so each payment is completed once and only for its own buyer and purpose.
-- **The AI is not allowed to guess.** Order status and stock come straight from the database. The model only phrases answers. Policy answers come from a small retrieval layer over real policy documents (`products/rag.py`), and a regression script (`scripts/evaluate.py`) checks the guardrails after changes.
+- **The AI is not allowed to guess.** Order status and stock come straight from the database. The model only phrases answers. Shop rules come from one file (`products/shop_facts.py`) that also fills the questions page, and every price and link in an answer is checked against the live shop before the customer sees it.
 - **Fraud scoring that fails safe.** Only high-confidence fraud is auto-hidden. Borderline reviews stay public and are flagged for staff, so a false positive never silently buries a real customer.
-- **CI on every push.** GitHub Actions runs `manage.py check`, a missing-migrations check, the 141 Django tests and a TypeScript check of the storefront.
+- **CI on every push.** GitHub Actions runs `manage.py check`, a missing-migrations check, the 156 Django tests and a TypeScript check of the storefront.
 
 ---
 
@@ -53,14 +53,16 @@ The choices I'd want a reviewer to see, and why I made them:
 
 The centerpiece feature: a chatbot built on Groq, designed to be genuinely trustworthy rather than just conversational.
 
-- **Intent-aware routing** — greetings, small talk, product questions, policy questions, and order lookups are each handled differently, so the bot doesn't dump the whole catalog into a reply to "hi"
-- **Retrieval-augmented knowledge base** — shipping, returns, warranty, and payment questions are answered from real policy documents, not invented on the fly
-- **Guardrails** — the bot will never pretend to add something to your cart, invent a discount, or claim an item is out of stock when it isn't; it's built to say "I don't know" rather than guess
-- **Persistent conversation history** — a full sidebar lets both logged-in users and guests revisit past chats, backed by real database storage, not just browser session state
-- **Rate limiting and response validation** — protects against abuse and automatically retries responses that come back malformed
-- **Direct database order lookups** — order status and tracking numbers are pulled straight from the database, never guessed by the AI
+- **It knows the whole shop.** The live product list goes with every question, with full details for the closest matches (budget, spelling mistakes and follow-ups like "the cheaper one" are understood)
+- **One source for the rules.** Delivery, returns and payment answers come from `products/shop_facts.py`, the same list the questions page shows
+- **Checked before it is shown.** `products/assistant.py` corrects a price that does not match the shop, removes links to products that do not exist and cleans loose formatting marks
+- **Guardrails.** It never pretends to add to a cart or gives a discount. It sends people who want a lower price to the bargaining page
+- **Product cards.** Each product it names comes with a picture, the price and a link
+- **Its own memory for each chat.** Past chats are saved for customers and guests, and one chat never leaks into another
+- **Order news from the database only**, and only for the customer's own orders
+- **A second and third model** take over when the first is busy, and the shop search still answers when all of them are down
 
-The `scripts/evaluate.py` regression suite checks all of the above automatically after any change.
+`products/tests_assistant.py` checks all of this without the model. `python manage.py assistant_eval` asks the live model 14 real customer situations and marks the answers.
 
 ---
 
@@ -94,16 +96,15 @@ A tiered fraud-scoring system runs on every review and comment:
 products/
     models.py             # Product, Order, Review, ChatConversation, and all core models
     views.py               # Request handling for the whole storefront
-    utils.py                # Chatbot logic, email sending, stock management
-    prompts.py             # Centralized AI system prompts
-    rag.py                    # Lightweight document retrieval for the chatbot
+    utils.py                # Email sending, stock management
+    assistant.py           # The shopping assistant: search, model, answer checks
+    prompts.py             # How the assistant thinks, sells and writes
+    shop_facts.py          # The shop's rules, used by the questions page and the assistant
     fraud_detection.py     # Review/comment fraud scoring engine
-    knowledge/             # Markdown knowledge base the chatbot searches
     admin.py                # Django admin customization, including moderation tools
 templates/                # HTML templates (Bootstrap + Tailwind hybrid)
 mywork/                    # Project settings and URL configuration
-scripts/                   # Maintenance helpers and chatbot regression suite
-    evaluate.py
+scripts/                   # Maintenance helpers
 manage.py
 ```
 
@@ -137,17 +138,18 @@ In the Paystack dashboard, under Settings > API Keys & Webhooks, set the webhook
 
 ### Running the tests
 ```bash
-python manage.py test        # 141 Django tests
+python manage.py test        # 156 Django tests
 npx tsc --noEmit             # storefront typecheck
 ```
 
 Older build notes and guides live in [`docs/notes/`](docs/notes/).
 
-### Running the chatbot test suite
+### Testing the assistant
 ```bash
-python scripts/evaluate.py
+python manage.py test products.tests_assistant   # no key needed
+node scripts/test_ai_format.js                   # messy answers must come out clean
+python manage.py assistant_eval                  # asks the live model, needs GROQ_API_KEY
 ```
-Checks intent classification, guardrails, rate limiting, and RAG retrieval. Live model checks (requiring a configured `GROQ_API_KEY`) run automatically if the key is present, and skip gracefully otherwise.
 
 ---
 

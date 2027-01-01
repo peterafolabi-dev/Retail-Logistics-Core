@@ -161,11 +161,17 @@
         </div>
         <div id="ai-chat-messages" class="ai-chat-messages">
           <div class="ai-chat-message assistant">
-            <div class="message-bubble">Hi! Ask me for products, prices, or recommendations.</div>
+            <div class="message-bubble">Hi! What are you looking for today? Tell me who it is for and your budget.</div>
+          </div>
+          <div class="ai-chat-chips">
+            <button type="button">Which phone should I buy?</button>
+            <button type="button">A birthday gift for my mum</button>
+            <button type="button">How do returns work?</button>
+            <button type="button">Where is my order?</button>
           </div>
         </div>
         <div class="ai-chat-footer">
-          <input id="ai-chat-input" type="text" placeholder="Ask about products..." aria-label="Chat message">
+          <textarea id="ai-chat-input" rows="1" maxlength="1500" placeholder="Ask anything" aria-label="Your message"></textarea>
           <button id="ai-chat-send" type="button">Send</button>
         </div>
       </div>
@@ -275,6 +281,7 @@
       </div>
     </footer>
 
+    <script src="{% static 'js/ai-format.js' %}"></script>
     <script>
       // ============ TOAST SYSTEM ============
       const TOAST_ICONS = { success:'bi-check-circle-fill', error:'bi-x-circle-fill', warning:'bi-exclamation-triangle-fill', info:'bi-info-circle-fill' };
@@ -558,88 +565,6 @@
       let chatHistory = [];
       let currentConversationId = null;
 
-      function formatAiMarkdown(rawText) {
-        if (!rawText) return '';
-
-        let text = rawText
-          .replace(/&/g, '&amp;')
-          .replace(/</g, '&lt;')
-          .replace(/>/g, '&gt;');
-
-        const codeBlocks = [];
-        text = text.replace(/```([\s\S]*?)```/g, (match, code) => {
-          codeBlocks.push(code.trim());
-          return `\u0000CODEBLOCK${codeBlocks.length - 1}\u0000`;
-        });
-        text = text.replace(/`([^`]+)`/g, '<code>$1</code>');
-        text = text.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
-        text = text.replace(/(^|[^*])\*(?!\*)([^*]+)\*(?!\*)/g, '$1<em>$2</em>');
-
-        const lines = text.split(/\r?\n/);
-        let html = '';
-        let listType = null;
-        let paragraphBuffer = [];
-
-        const flushParagraph = () => {
-          if (paragraphBuffer.length) {
-            html += `<p>${paragraphBuffer.join('<br>')}</p>`;
-            paragraphBuffer = [];
-          }
-        };
-        const closeList = () => {
-          if (listType) {
-            html += `</${listType}>`;
-            listType = null;
-          }
-        };
-
-        for (const rawLine of lines) {
-          const line = rawLine.trim();
-
-          if (!line) {
-            flushParagraph();
-            closeList();
-            continue;
-          }
-
-          const headerMatch = line.match(/^(#{1,6})\s+(.*)$/);
-          if (headerMatch) {
-            flushParagraph();
-            closeList();
-            const level = Math.min(headerMatch[1].length + 3, 6);
-            html += `<h${level} class="ai-chat-heading">${headerMatch[2]}</h${level}>`;
-            continue;
-          }
-
-          const bulletMatch = line.match(/^[-•]\s+(.*)$/);
-          if (bulletMatch) {
-            flushParagraph();
-            if (listType !== 'ul') { closeList(); html += '<ul>'; listType = 'ul'; }
-            html += `<li>${bulletMatch[1]}</li>`;
-            continue;
-          }
-
-          const numberedMatch = line.match(/^\d+\.\s+(.*)$/);
-          if (numberedMatch) {
-            flushParagraph();
-            if (listType !== 'ol') { closeList(); html += '<ol>'; listType = 'ol'; }
-            html += `<li>${numberedMatch[1]}</li>`;
-            continue;
-          }
-
-          closeList();
-          paragraphBuffer.push(line);
-        }
-        flushParagraph();
-        closeList();
-
-        html = html.replace(/\u0000CODEBLOCK(\d+)\u0000/g, (match, idx) => {
-          return `<pre class="ai-chat-code"><code>${codeBlocks[parseInt(idx, 10)]}</code></pre>`;
-        });
-
-        return html;
-      }
-
       function clearChatUI() {
         document.getElementById('ai-chat-messages').innerHTML = '';
         chatHistory = [];
@@ -698,7 +623,7 @@
           console.error('Failed to start new chat:', error);
         }
         clearChatUI();
-        addChatMessage('Hi! Ask me for products, prices, or recommendations.', 'assistant');
+        addChatMessage('Hi! What are you looking for today? Tell me who it is for and your budget.', 'assistant');
         document.getElementById('ai-chat-conversations').classList.remove('show');
       }
 
@@ -708,7 +633,8 @@
         wrapper.className = `ai-chat-message ${role}`;
         const bubble = document.createElement('div');
         bubble.className = 'message-bubble';
-        bubble.innerHTML = formatAiMarkdown(message);
+        if (role === 'user') bubble.textContent = message;
+        else bubble.innerHTML = aiFormat(message);
         wrapper.appendChild(bubble);
         msgs.appendChild(wrapper);
         msgs.scrollTop = msgs.scrollHeight;
@@ -779,38 +705,73 @@
         updateChatButtons();
       }
 
-      async function sendAiChatMessage() {
+      // Picture cards for the products an answer names.
+      function addProductCards(wrapper, products) {
+        if (!products?.length) return;
+        const row = document.createElement('div');
+        row.className = 'ai-chat-cards';
+        products.forEach(p => {
+          const card = document.createElement('a');
+          card.href = p.url;
+          const img = document.createElement('img');
+          img.src = p.image; img.alt = ''; img.loading = 'lazy';
+          const name = document.createElement('span');
+          name.textContent = p.name;
+          const price = document.createElement('b');
+          price.textContent = p.price;
+          card.append(img, name, price);
+          if (p.was) { const was = document.createElement('s'); was.textContent = p.was; card.append(was); }
+          row.append(card);
+        });
+        wrapper.append(row);
+      }
+
+      let chatBusy = false;
+      async function sendAiChatMessage(given) {
         const input = document.getElementById('ai-chat-input');
-        const text = input.value.trim();
-        if (!text) return;
+        const text = (typeof given === 'string' ? given : input.value).trim();
+        if (!text || chatBusy) return;
+        chatBusy = true;
+        document.querySelectorAll('.ai-chat-chips').forEach(c => c.remove());
         addChatMessage(text, 'user');
         input.value = '';
-        addChatMessage('Thinking... 🤖', 'assistant');
+        input.style.height = '';
+        const msgs = document.getElementById('ai-chat-messages');
+        const wrapper = document.createElement('div');
+        wrapper.className = 'ai-chat-message assistant';
+        wrapper.innerHTML = '<div class="message-bubble" role="status" aria-label="Writing an answer"><i class="ai-dot"></i><i class="ai-dot"></i><i class="ai-dot"></i></div>';
+        msgs.append(wrapper);
+        msgs.scrollTop = msgs.scrollHeight;
+        const bubble = wrapper.firstChild;
+        let answer = '', cards = [];
         try {
           const response = await fetch('/products/api/chat/', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') },
-            body: JSON.stringify({ message: text, history: chatHistory.slice(0, -1), conversation_id: currentConversationId }),
+            body: JSON.stringify({ message: text, conversation_id: currentConversationId }),
           });
           const data = await response.json();
           if (data.conversation_id) currentConversationId = data.conversation_id;
-          const allMsgs = document.querySelectorAll('.ai-chat-message.assistant');
-          const bubble = allMsgs[allMsgs.length - 1]?.querySelector('.message-bubble');
-          if (bubble) {
-            if (data.success && data.reply) {
-              bubble.innerHTML = formatAiMarkdown(data.reply);
-              chatHistory[chatHistory.length - 1].content = data.reply;
-            } else {
-              bubble.textContent = 'Sorry, I could not process that. Please try again.';
-            }
-          }
+          if (data.success && data.reply) { answer = data.reply; cards = data.products; }
         } catch (error) {
           console.error('Chat error:', error);
-          const allMsgs = document.querySelectorAll('.ai-chat-message.assistant');
-          const bubble = allMsgs[allMsgs.length - 1]?.querySelector('.message-bubble');
-          if (bubble) bubble.textContent = 'AI assistant temporarily unavailable. Please try again later.';
         }
+        bubble.removeAttribute('aria-label');
+        bubble.innerHTML = answer ? aiFormat(answer) : 'That did not go through. Check your connection and send it again.';
+        if (answer) chatHistory.push({ role: 'assistant', content: answer });
+        addProductCards(wrapper, cards);
+        // Show the start of a long answer, not its end.
+        msgs.scrollTop = Math.min(msgs.scrollHeight, wrapper.offsetTop - msgs.offsetTop - 60);
+        chatBusy = false;
       }
+      document.getElementById('ai-chat-messages')?.addEventListener('click', e => {
+        const chip = e.target.closest('.ai-chat-chips button');
+        if (chip) sendAiChatMessage(chip.textContent);
+      });
+      document.getElementById('ai-chat-input')?.addEventListener('input', e => {
+        e.target.style.height = 'auto';
+        e.target.style.height = Math.min(e.target.scrollHeight, 130) + 'px';
+      });
 
       document.getElementById('ai-chat-toggle')?.addEventListener('click', () => setChatOpen(true));
       document.getElementById('ai-chat-close')?.addEventListener('click', () => setChatOpen(false));
@@ -830,7 +791,7 @@
       });
       document.getElementById('ai-chat-send')?.addEventListener('click', sendAiChatMessage);
       document.getElementById('ai-chat-input')?.addEventListener('keydown', e => {
-        if (e.key === 'Enter') { e.preventDefault(); sendAiChatMessage(); }
+        if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendAiChatMessage(); }
       });
 
       // ============ NEWSLETTER SUBSCRIPTION ============

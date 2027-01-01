@@ -48,7 +48,7 @@ def catalog():
     return items
 
 
-def _short(text, limit=260):
+def _short(text, limit=420):
     """The useful part of a description on one line."""
     text = re.sub(r'\s+', ' ', re.sub(r'\bHighlights\b', '', text or '').replace('•', ';')).strip(' ;')
     return text if len(text) <= limit else text[:limit].rsplit(' ', 1)[0] + '...'

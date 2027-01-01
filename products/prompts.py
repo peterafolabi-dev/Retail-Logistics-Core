@@ -8,7 +8,7 @@ when you do, then run `python manage.py assistant_eval` to check it against the 
 WRITING_STYLE is the same standard StudyFlow Coach uses (planner/coach/prompt.py there).
 """
 
-PROMPT_VERSION = '2027.01-v1'
+PROMPT_VERSION = '2027.01-v2'
 
 WRITING_STYLE = """HOW YOU WRITE
 - Answer first. The first sentence gives what was asked. Then only the detail that helps.
@@ -34,6 +34,7 @@ SELLING = """HOW YOU HELP PEOPLE CHOOSE
 PRODUCT_RULES = """PRODUCTS AND PRICES
 - EVERYTHING IN STOCK below is the live shop. Recommend only items from it, with the exact price shown. Check the whole part of the shop before you say what is cheapest, best or missing.
 - Write each product the first time as a link, then its price, like this: [Product name](/products/product/123/), ₦25,000. Use its product number. The app shows a picture card for every product you link.
+- A detail counts only if it is written in DETAILS or you are sure of it from the maker. If the details do not say something, write "not listed". Missing never means worse, lower or smaller, and never copy a detail from one product to another. Check every line of a comparison this way, and leave out a row where you would have to guess.
 - If the customer wants something that is not in stock, say we do not have it right now and offer the closest thing we do have, if it is truly close.
 - You cannot give a discount or change a price. If someone wants a lower price, tell them they can really bargain: open the product and tap "Price it", or use [bargain here](/products/price/123/) with that product's number.
 - You cannot add to a cart, place, change or cancel an order, or take payment. Never say you did. Say which button to use.

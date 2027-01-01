@@ -19,6 +19,7 @@ def product(name, price, category='Phones', stock=9, description='A good item.',
 class AssistantTests(TestCase):
     def setUp(self):
         cache.clear()
+        assistant._resting.clear()
         self.a = product('Lumo A3', 98000, description='Big screen.\n\nHighlights\n• Two-day battery\n• 64 GB')
         self.b = product('Lumo A5', 142000, description='128 GB and a better camera')
         self.c = product('Zed Ultra', 1850000)
@@ -133,6 +134,29 @@ class AssistantTests(TestCase):
         with patch('products.assistant.ask_model', return_value=None):
             self.assertIn('2 to 5 business days', assistant.reply('How long does shipping take?')['text'])
             self.assertIn('14 days', assistant.reply('can I get a refund')['text'])
+
+    def test_budget_rules_the_backup_answer(self):
+        product('Mum Blender', 300000, 'Home Appliances', description='Keeps turning all day. Get it for mum.')
+        past = [{'role': 'assistant', 'content': f'Try the [Lumo A5](/products/product/{self.b.id}/), ₦142,000.'}]
+        with patch('products.assistant.ask_model', return_value=None):
+            shown = assistant.reply('My mum is turning 60, budget 50k, what can I get her?', past)['products']
+        self.assertEqual([p['name'] for p in shown], ['Gold Watch'])
+
+    def test_waits_a_moment_for_a_busy_model(self):
+        busy, good = Mock(status_code=429, headers={'retry-after': '2'}), Mock(status_code=200)
+        busy.raise_for_status.side_effect = assistant.requests.exceptions.HTTPError('429')
+        good.json.return_value = {'choices': [{'message': {'content': 'Here.'}, 'finish_reason': 'stop'}]}
+        n = len(assistant._models())
+        with patch('products.utils._get_groq_api_key', return_value='k'), patch('products.assistant.time.sleep') as nap, \
+                patch('products.assistant.requests.post', side_effect=[busy] * n + [good]):
+            self.assertEqual(assistant.ask_model([]), 'Here.')
+        nap.assert_called_once()
+
+    def test_big_model_is_kept_for_hard_questions(self):
+        self.assertEqual(assistant._pick('compare these two')[0], assistant.BIG)
+        self.assertEqual(assistant._pick('do you sell blenders')[0], assistant.QUICK)
+        assistant._resting[assistant.BIG] = assistant.time.monotonic() + 60
+        self.assertNotIn(assistant.BIG, assistant._pick('compare these two'))
 
     def test_chat_remembers_only_its_own_conversation(self):
         seen = []

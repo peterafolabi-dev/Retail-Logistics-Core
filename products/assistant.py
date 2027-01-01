@@ -175,6 +175,10 @@ def search(message, history=(), items=None):
     def fits(p):
         return (low is None or p['price'] >= low) and (high is None or p['price'] <= high)
     scored = [(s, p) for p in items if (s := _score(p, words) * 2 + (_score(p, old) if follow else 0))]
+    # "my mum is turning 60, budget 50k" names no product, so a chance word in a description must not decide
+    only_budget = high is not None and not any((words | (old if follow else set())) & (p['words'] | p['cat_words']) for p in items)
+    if only_budget:
+        scored = []
     top = max((s for s, _ in scored), default=0)
     scored = [x for x in scored if x[0] >= top * .5]
     how, found = '', [x for x in scored if fits(x[1])]
@@ -188,13 +192,13 @@ def search(message, history=(), items=None):
     else:
         found.sort(key=lambda x: (-x[0], x[1]['price']))
     found = [p for _, p in found]
-    if not found and not words and high is not None:  # only a budget, like a gift: the best of each part of the shop
+    if only_budget:  # only a budget, like a gift: the best of each part of the shop
         groups = {}
         for p in sorted(filter(fits, items), key=lambda p: -p['price']):
             groups.setdefault(p['category'], p)
         found = list(groups.values())
     by_id = {p['id']: p for p in items}
-    kept = [by_id[i] for i in talked if i in by_id][:5]
+    kept = [by_id[i] for i in talked if i in by_id and not (only_budget and not fits(by_id[i]))][:5]
     return (kept + [p for p in found if p['id'] not in talked])[:MAX_PRODUCTS], how
 
 
@@ -241,6 +245,9 @@ def cards(text, items):
              'image': by_id[i]['image'], 'url': f'/products/product/{i}/'} for i in seen[:MAX_CARDS]]
 
 
+MAX_WAIT = 6  # seconds a customer may wait for a busy model
+
+
 def _models():
     """Each Groq model has its own free limit, so the next one is tried when one is full."""
     first = getattr(settings, 'GROQ_MODEL', '') or DEFAULT_MODEL
@@ -248,14 +255,41 @@ def _models():
     return [first] + [m for m in spare if m and m != first]
 
 
+BIG, QUICK = 'openai/gpt-oss-120b', 'openai/gpt-oss-20b'
+HARD = re.compile(r'\b(compare|comparison|versus|vs|differen\w*|better|best|recommend|suggest|advi[sc]e|which|why|explain|worth|gift|birthday|should i|'
+                  r'calculate|solve|essay|write)\b', re.I)
+REFUSED = re.compile(r"^\W*(i[’']?m\s+)?(very\s+)?sorry,?\s+(but\s+)?i\s+can(no|[’'])t\s+(help|assist|comply)[^.\n]{0,40}\.?\s*$", re.I)
+_resting = {}  # model -> time it is free again
+
+
+def _pick(message):
+    """The free plan gives the big model only about 100 questions a day, shared with StudyFlow. Questions that need
+    judgement get it first, simple ones start with the quick model, and a model that said it is full is skipped."""
+    models = _models()
+    if BIG in models and QUICK in models and not HARD.search(message):
+        models.remove(BIG)
+        models.insert(models.index(QUICK) + 1, BIG)
+    now = time.monotonic()
+    return [m for m in models if _resting.get(m, 0) <= now] or models
+
+
 def ask_model(messages, max_tokens=1100):
-    """The first model that answers well. None if all of them fail."""
+    """The first model that answers well. If all are busy but one is free again in a moment, wait and ask once more."""
+    waits = []
+    text = _ask_each(messages, max_tokens, waits)
+    if text is None and waits and min(waits) <= MAX_WAIT:
+        time.sleep(min(waits) + .2)
+        text = _ask_each(messages, max_tokens, [])
+    return text
+
+
+def _ask_each(messages, max_tokens, waits):
     from .utils import _get_groq_api_key
     key = _get_groq_api_key()
     if not key:
         logger.error('GROQ_API_KEY is not configured.')
         return None
-    for model in _models():
+    for model in _pick(messages[-1]['content'] if messages else ''):
         body = {'model': model, 'messages': messages, 'temperature': 0.4, 'max_tokens': max_tokens}
         if 'gpt-oss' in model:  # it thinks before it writes, and the thinking counts as tokens
             body.update(reasoning_effort='low', include_reasoning=False)
@@ -264,14 +298,22 @@ def ask_model(messages, max_tokens=1100):
         try:
             r = requests.post('https://api.groq.com/openai/v1/chat/completions', json=body, timeout=MODEL_TIMEOUT,
                               headers={'Authorization': f'Bearer {key}', 'User-Agent': 'RedCart/1.0'})
+            if r.status_code == 429:
+                try:
+                    wait = float(r.headers.get('retry-after'))
+                    waits.append(wait)
+                    if wait > MAX_WAIT:
+                        _resting[model] = time.monotonic() + wait
+                except (TypeError, ValueError):
+                    pass
             r.raise_for_status()
             choice = r.json()['choices'][0]
             text = (choice['message'].get('content') or '').strip()
             if choice.get('finish_reason') == 'length' and text:  # cut off: end at the last full sentence or line
                 text = re.sub(r'(?s)(.*[.!?)\n]).*', r'\1', text).strip()
-            if text:
+            if text and not REFUSED.match(text):  # a cold one-line refusal: another model may see the question is fine
                 return text
-            logger.warning('Assistant model %s sent an empty answer; trying the next one', model)
+            logger.warning('Assistant model %s sent no useful answer; trying the next one', model)
         except (requests.exceptions.RequestException, KeyError, IndexError, TypeError, ValueError) as exc:
             logger.warning('Assistant model %s failed (%s); trying the next one', model, str(exc).replace(key, '[hidden]')[:200])
     return None
@@ -363,6 +405,8 @@ def reply(message, history=(), session=None, user=None):
         rule = known_answer(message)
         if rule:
             return plain(rule)
+        low, high = budget(message)
+        found = [p for p in found if (high is None or p['price'] <= high) and (low is None or p['price'] >= low)]
         if not found:
             return plain(prompts.OFFLINE)
         text = prompts.OFFLINE_WITH_PRODUCTS.format(items='\n'.join(f"- [{p['name']}](/products/product/{p['id']}/), {money(p['price'])}" for p in found[:4]))

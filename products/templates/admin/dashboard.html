@@ -66,11 +66,11 @@
           <span class="an-bar-val">{% if day.visitors %}{{ day.visitors }}{% endif %}</span>
           <div class="an-bar{% if forloop.last %} is-today{% endif %}" style="height:{{ day.height }}%"></div>
           {% if day.signups %}<i class="an-signup" aria-hidden="true"></i>{% endif %}
-          <span class="an-bar-label">{% if forloop.first or forloop.last or forloop.counter|divisibleby:7 %}{{ day.date|date:"j M" }}{% endif %}</span>
+          <span class="an-bar-label">{% if forloop.first or forloop.last %}{{ day.date|date:"j M" }}{% elif forloop.counter|divisibleby:7 and forloop.revcounter > 4 %}{{ day.date|date:"j M" }}{% endif %}</span>
         </div>
       {% endfor %}
     </div>
-    <p class="an-legend"><span class="an-key"></span> Unique visitors &nbsp; <span class="an-key an-key-dot"></span> Day with new sign-ups · hover a bar for details</p>
+    <p class="an-legend"><span class="an-key"></span> Unique visitors &nbsp; <span class="an-key an-key-dot"></span> Day with new sign-ups</p>
   </section>
 
   <div class="an-grid">
@@ -177,7 +177,7 @@
   .an-chart-wrap { padding: 1.25rem 1.25rem .75rem; margin-bottom: 1rem; }
   .an-chart-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; flex-wrap: wrap; margin-bottom: 1rem; }
   .an-chart-head h2 { font-size: 1.05rem; margin: 0; color: var(--sf-text) !important; }
-  .an-chart { display: grid; grid-template-columns: repeat(30, 1fr); gap: 4px; height: 220px; align-items: end; padding-bottom: 22px; position: relative; border-bottom: 1px solid var(--sf-border); }
+  .an-chart { display: grid; grid-template-columns: repeat(30, minmax(0, 1fr)); gap: 4px; height: 220px; align-items: end; padding-bottom: 22px; position: relative; border-bottom: 1px solid var(--sf-border); }
   .an-bar-col { position: relative; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
   .an-bar { width: 100%; min-height: 2px; border-radius: 3px 3px 0 0; background: var(--sf-pink); transition: background .15s; }
   .an-bar.is-today { background: var(--sf-brand); }
@@ -186,12 +186,14 @@
   .an-signup { position: absolute; bottom: -14px; width: 6px; height: 6px; border-radius: 50%; background: var(--sf-success); }
   .an-bar-label { position: absolute; bottom: -22px; font-size: .9rem; white-space: nowrap; color: var(--sf-muted) !important; }
   @media (max-width: 640px) { .an-bar-val { display: none; } .an-chart { gap: 2px; } }
+  .an-bar-col:first-child .an-bar-label { left: 0; }
+  .an-bar-col:last-child .an-bar-label { right: 0; }
   .an-legend { margin: 1.1rem 0 0; font-size: .9rem; color: var(--sf-muted) !important; }
   .an-key { display: inline-block; width: 10px; height: 10px; border-radius: 2px; background: var(--sf-pink); vertical-align: -1px; }
   .an-key-dot { border-radius: 50%; background: var(--sf-success); width: 8px; height: 8px; }
-  .an-grid { display: grid; gap: 12px; grid-template-columns: 1fr; }
-  @media (min-width: 768px) { .an-grid { grid-template-columns: repeat(2, 1fr); } }
-  @media (min-width: 1100px) { .an-grid { grid-template-columns: repeat(3, 1fr); } }
+  .an-grid { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+  @media (min-width: 768px) { .an-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (min-width: 1100px) { .an-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
   .an-box { padding: 1.25rem; }
   .an-box h2 { font-size: .95rem; font-weight: 700; margin: 0 0 .85rem; color: var(--sf-text) !important; }
   .an-list { display: grid; grid-template-columns: 1fr auto; gap: .55rem 1rem; margin: 0; font-size: .9rem; }
@@ -205,6 +207,7 @@
   .an-rank a { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--sf-text) !important; text-decoration: none; }
   .an-rank a:hover { color: var(--sf-brand) !important; }
   .an-rank span { color: var(--sf-muted) !important; white-space: nowrap; }
+  .an-rank li > span:first-child, .an-rank li > span:first-child a { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
   .an-empty, .an-note { font-size: .9rem; color: var(--sf-muted) !important; margin: .75rem 0 0; }
 </style>
 {% endblock %}

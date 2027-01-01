@@ -355,10 +355,10 @@ def _call_groq(prompt=None, messages=None, max_tokens=250, retries=2, timeout=30
             raise ValueError('_call_groq requires either "prompt" or "messages".')
         messages = [{'role': 'user', 'content': prompt}]
 
-    # The free Groq tier allows only a few requests a minute per model. When the main model is
-    # busy (429), try once with a second model, which has its own limit.
-    fallback = getattr(settings, 'GROQ_FALLBACK_MODEL', '')
-    models = [selected_model] + ([fallback] if fallback and fallback != selected_model else [])
+    # The free Groq tier allows only a few requests a minute and a day per model. When one model
+    # is full (429), try the next, which has its own limit.
+    fallbacks = [m.strip() for m in getattr(settings, 'GROQ_FALLBACK_MODELS', '').split(',')]
+    models = [selected_model] + [m for m in fallbacks if m and m != selected_model]
 
     for model in models:
         try:
@@ -368,6 +368,8 @@ def _call_groq(prompt=None, messages=None, max_tokens=250, retries=2, timeout=30
                 'messages': messages,
                 'temperature': 0.65,
             }
+            if model.startswith('qwen/'):
+                payload['reasoning_effort'] = 'none'  # keep the model's thinking out of the reply
 
             headers = {
                 'Content-Type': 'application/json',
@@ -402,7 +404,7 @@ def _call_groq(prompt=None, messages=None, max_tokens=250, retries=2, timeout=30
             body = exc.response.text if exc.response is not None else str(exc)
             body = body.replace(api_key, '[REDACTED]')
             if status == 429 and model != models[-1]:
-                logger.warning('Groq rate limit on %s; trying %s', model, models[-1])
+                logger.warning('Groq rate limit on %s; trying the next model', model)
                 continue
             logger.error('Groq API HTTP error (%s): %s', status, body)
             return None
@@ -799,6 +801,21 @@ def _check_rate_limit(session):
 
 # ---------- Main chat entry point ----------
 
+def _answer_without_ai(intent, message):
+    """A useful reply from the store's own data when no AI model can answer."""
+    if intent == 'knowledge':
+        chunks = rag.retrieve_relevant_chunks(message, top_k=2)
+        if chunks:
+            policy = '\n\n'.join(text for _, text in chunks)
+            return f'Our assistant is busy, so here is what our store policy says:\n\n{policy}'
+    if intent == 'product':
+        items = _retrieve_relevant_products(message, limit=5)
+        if items:
+            listing = '\n'.join(f'- {item}' for item in items)
+            return f'Our assistant is busy, but these items from the store may help:\n\n{listing}'
+    return prompts.UNAVAILABLE_RESPONSE
+
+
 def get_ai_chat_response(message, session=None, limit=4, user=None):
     """
     Build an AI chat response with intent-aware retrieval and conversation memory.
@@ -917,13 +934,14 @@ def get_ai_chat_response(message, session=None, limit=4, user=None):
         # If the response looks cut off/broken, retry once with the same
         # messages and token budget before giving up — this stops a one-off
         # Groq hiccup from ever being cached or shown to the customer.
-        if _looks_incomplete(response_text):
+        # (No reply at all means every model is full or down; asking again would waste requests.)
+        if response_text and _looks_incomplete(response_text):
             logger.warning('Groq returned a suspiciously short/incomplete response (%r); retrying once.', response_text)
             response_text = _call_groq(messages=messages, max_tokens=max_tokens)
 
         if _looks_incomplete(response_text):
-            logger.error('Groq response still incomplete after retry (%r); falling back.', response_text)
-            return prompts.UNAVAILABLE_RESPONSE
+            logger.error('Groq gave no complete reply (%r); answering without AI.', response_text)
+            return _answer_without_ai(intent, message)
 
         if response_text and session is not None:
             append_chat_history(session, 'user', message)

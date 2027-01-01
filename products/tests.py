@@ -1282,7 +1282,7 @@ class DashboardUserCountTests(TestCase):
         self.assertContains(self.client.get('/admin/'), reverse('products:dashboard'))
 
 
-@override_settings(GROQ_MODEL='main-model', GROQ_FALLBACK_MODEL='spare-model', GROQ_API_KEY='test-key')
+@override_settings(GROQ_MODEL='main-model', GROQ_FALLBACK_MODELS='spare-model,qwen/last', GROQ_API_KEY='test-key')
 class GroqRateLimitTests(TestCase):
     def test_rate_limited_main_model_falls_back(self):
         busy = requests.Response()
@@ -1292,3 +1292,18 @@ class GroqRateLimitTests(TestCase):
         with patch('products.utils.requests.post', side_effect=[busy, good]) as post:
             self.assertEqual(utils._call_groq('hi'), 'Hello there.')
         self.assertEqual(post.call_args.kwargs['json']['model'], 'spare-model')
+
+    def test_third_model_is_used_when_two_are_full(self):
+        busy = requests.Response()
+        busy.status_code = 429
+        good = Mock()
+        good.json.return_value = {'choices': [{'message': {'content': 'Hello there.'}}]}
+        with patch('products.utils.requests.post', side_effect=[busy, busy, good]) as post:
+            self.assertEqual(utils._call_groq('hi'), 'Hello there.')
+        self.assertEqual(post.call_args.kwargs['json']['reasoning_effort'], 'none')
+
+    def test_policy_question_still_answered_when_ai_is_full(self):
+        with patch('products.utils._call_groq', return_value=None) as call:
+            reply = utils.get_ai_chat_response('How long does shipping take?')
+        self.assertIn('2-5 business days', reply)
+        self.assertEqual(call.call_count, 1)
